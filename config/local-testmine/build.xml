@@ -1,0 +1,35 @@
+<project name="local-yeastmine" default="model" basedir="/state">
+  <property name="classes" location="deploy/yeastmine/WEB-INF/classes"/>
+  <path id="runtime">
+    <pathelement location="${classes}"/>
+    <pathelement location="model"/>
+    <fileset dir="deploy/yeastmine/WEB-INF/lib" includes="*.jar"/>
+  </path>
+  <target name="model">
+    <mkdir dir="generated"/>
+    <taskdef name="modelOutput" classname="org.intermine.task.ModelOutputTask" classpathref="runtime"/>
+    <modelOutput model="genomic" destDir="generated" type="java"/>
+    <javac srcdir="generated" destdir="${classes}" release="21" includeantruntime="false" classpathref="runtime"/>
+  </target>
+  <target name="profile">
+    <mkdir dir="model/tmp"/>
+    <taskdef name="torque" classname="org.intermine.objectstore.intermine.TorqueModelOutputTask" classpathref="runtime"/>
+    <taskdef name="buildDB" classname="org.intermine.task.BuildDbTask" classpathref="runtime"/>
+    <torque osname="os.userprofile-production" destFile="model/profile-schema.xml"/>
+    <buildDB osname="os.userprofile-production" model="userprofile" schemafile="profile-schema.xml" tempDir="model/tmp"/>
+  </target>
+  <target name="profile-metadata">
+    <taskdef name="metadata" classname="org.intermine.task.StoreMetadataTask" classpathref="runtime"/>
+    <metadata osname="os.userprofile-production" modelName="userprofile"/>
+  </target>
+  <target name="profile-user">
+    <taskdef name="profiles" classname="org.intermine.web.task.ProfileReadTask" classpathref="runtime"/>
+    <profiles osalias="os.production" userProfileAlias="osw.userprofile-production" filename="model/admin-profile.xml"/>
+  </target>
+  <target name="search">
+    <taskdef name="search" classname="org.intermine.web.task.CreateSearchIndexTask" classpathref="runtime"/>
+    <taskdef name="autocomplete" classname="org.intermine.web.task.CreateAutocompleteIndexTask" classpathref="runtime"/>
+    <search osalias="os.production"/>
+    <autocomplete osalias="os.production"/>
+  </target>
+</project>

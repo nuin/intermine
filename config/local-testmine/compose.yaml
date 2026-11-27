@@ -1,0 +1,110 @@
+name: intermine-yeastmine-test
+
+services:
+  gateway:
+    image: node:22
+    container_name: intermine-yeastmine-test-gateway
+    user: node
+    command: [node, /config/gateway.cjs]
+    volumes:
+      - ./gateway.cjs:/config/gateway.cjs:ro
+    ports:
+      - "127.0.0.1:8096:8096"
+      - "127.0.0.1:55496:5432"
+    networks: [testmine, access]
+    mem_limit: 128m
+    depends_on:
+      app:
+        condition: service_healthy
+  app:
+    build:
+      context: ${TESTMINE_STATE}
+      dockerfile: ../../../config/local-testmine/runtime.Dockerfile
+    image: intermine-local-testmine:java21
+    container_name: intermine-yeastmine-test-app
+    depends_on:
+      database:
+        condition: service_healthy
+      solr:
+        condition: service_started
+    networks: [testmine]
+    mem_limit: 3g
+    healthcheck:
+      test: [CMD, curl, -fsS, "http://127.0.0.1:8096/yeastmine/service/version"]
+      start_period: 30s
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  builder:
+    build:
+      context: .
+      dockerfile: build.Dockerfile
+    image: intermine-local-testmine-build:java21
+    profiles: [tools]
+    working_dir: /state
+    entrypoint: [java, -Xmx2g, -DSKIP_IDENTIFIER_CHECK=true, -cp, "/state/deploy/yeastmine/WEB-INF/classes:/state/model:/state/deploy/yeastmine/WEB-INF/lib/*", org.apache.tools.ant.Main, -f, /config/build.xml]
+    volumes:
+      - ${TESTMINE_STATE}/:/state
+      - ./:/config:ro
+    networks: [testmine]
+    mem_limit: 3g
+  solr:
+    image: solr:10.1.0
+    container_name: intermine-yeastmine-test-solr
+    command: [bash, -c, "precreate-core intermine-search && precreate-core intermine-autocomplete && exec solr-foreground --user-managed"]
+    environment:
+      SOLR_HEAP: 768m
+    volumes:
+      - solr:/var/solr
+    networks: [testmine]
+    mem_limit: 1500m
+  database:
+    build:
+      context: .
+      dockerfile: database.Dockerfile
+    image: intermine-local-testmine-postgres:15.17
+    container_name: intermine-yeastmine-test-db
+    environment:
+      POSTGRES_PASSWORD: ${TESTMINE_DB_PASSWORD:?Run manage.py init first}
+    command:
+      - postgres
+      - -c
+      - shared_preload_libraries=pg_stat_statements
+      - -c
+      - pg_stat_statements.track_planning=on
+      - -c
+      - track_io_timing=on
+      - -c
+      - shared_buffers=512MB
+      - -c
+      - work_mem=32MB
+      - -c
+      - default_statistics_target=250
+      - -c
+      - random_page_cost=1.1
+      - -c
+      - jit=off
+      - -c
+      - max_parallel_workers_per_gather=0
+      - -c
+      - max_connections=60
+    volumes:
+      - database:/var/lib/postgresql/data
+      - ${TESTMINE_STATE:?Run manage.py init first}/input:/input:ro
+    shm_size: 256mb
+    mem_limit: 3g
+    healthcheck:
+      test: [CMD-SHELL, "pg_isready -U postgres -d postgres"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+    networks: [testmine]
+
+volumes:
+  database:
+  solr:
+
+networks:
+  access:
+  testmine:
+    internal: true

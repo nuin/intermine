@@ -1,11 +1,11 @@
 # Development worklist
 
-Updated 2026-11-25 from the user's selected order. Retain the InterMine and BlueGenes
+Updated 2026-11-27 from the user's selected order. Retain the InterMine and BlueGenes
 names and collaborate with Gos Micklem on upstream integration.
 
 | Item | Status | Scope |
 | --- | --- | --- |
-| Query efficiency and result quality | Current priority | YeastMine API baseline, PostgreSQL 15/18 tools and read-only RDS inventory complete. Obtain SQL-level evidence through authorized log access or a separately approved statistics setup, then measure one cache/query/index improvement with preserved result fingerprints. See the [baseline](query-performance-validation-2026-11-25.md) and [operator guide](query-performance.md). |
+| Query efficiency and result quality | Current priority | Full October 7 rc4 YeastMine snapshot restored locally with Java 21 and local SQL statistics. Biological queries and restart checks pass. Investigate first-use SQL/fetch sizes, then measure one improvement while preserving result fingerprints. Warm results already use InterMine caching. Production remains read-only. See the [local test mine](local-testmine.md), [original baseline](query-performance-validation-2026-11-25.md) and [profiling guide](query-performance.md). |
 | 1. Product renaming | Discarded | No Alluvium rebrand. |
 | 2. Biological workflow validation | Queued | Small genomic mine; gene reports, tools, enrichment, exports and scientific correctness. |
 | 3. BlueGenes primary UI | Complete | Configurable entry bridge, preserved report/list/template/query links, capability errors and paired production-browser validation. See the [validation record](primary-ui-validation-2026-11-24.md). |
