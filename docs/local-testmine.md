@@ -16,6 +16,14 @@ It does not reproduce SGD's custom displayers, enrichment configuration, templat
 or the Alliance BlueGenes deployment. Keyword search and autocomplete require a
 separate local index build; empty Solr cores do not validate search behavior.
 
+InterMine JavaScript, stylesheets and fonts are served from `/yeastmine/cdn` in
+the application image. They come from a checksum-verified snapshot of the
+[official CDN repository](https://github.com/intermine/CDN/tree/fcaf61dfc2d46b9c16991a8f6f83dcf072388515).
+The browser does not need `cdn.intermine.org`. Two broken, unused version aliases
+in that upstream snapshot are omitted; valid aliases are copied as regular files
+so Tomcat can serve them. Third-party integrations such as Google Charts retain
+their own network requirements.
+
 ## Use the installed environment
 
 Run from the repository root:
@@ -111,6 +119,8 @@ python3 config/local-testmine/manage.py restore \
   --checksum intermine/build/yeastmine-test/input/yeastmine_R64_5_1_rc4.dump.sha256
 curl -fsSL https://repo.maven.apache.org/maven2/org/apache/tomcat/tomcat/9.0.124/tomcat-9.0.124.zip \
   -o intermine/build/yeastmine-test/input/tomcat-9.0.124.zip
+curl -fsSL https://codeload.github.com/intermine/CDN/tar.gz/fcaf61dfc2d46b9c16991a8f6f83dcf072388515 \
+  -o intermine/build/yeastmine-test/input/intermine-cdn-fcaf61dfc2d46b9c16991a8f6f83dcf072388515.tar.gz
 python3 config/local-testmine/manage.py prepare
 python3 config/local-testmine/manage.py profile
 python3 config/local-testmine/manage.py start
@@ -121,7 +131,9 @@ python3 config/local-testmine/manage.py benchmark --label initial
 enables local `pg_stat_statements`, analyzes the restored tables and extracts the
 model metadata. `prepare` checks Tomcat's published SHA-512, creates a stack-owned
 Java 21 build image, generates the genomic classes, verifies the WAR's class
-providers and builds the application image. It compares the input model with the
+providers and builds the application image. It also checks the CDN archive's
+SHA-256 and requires every configured CDN resource to exist locally. Use Python
+3.10.12 or newer for safe archive extraction. It compares the input model with the
 database, generates into a fresh source directory and checks the compiled class
 set. `profile` refuses existing user tables, views or sequences, holds an exclusive
 setup lock and seeds one local administrator. Its schema, metadata and
@@ -197,6 +209,21 @@ contexts, existing profile views/sequences, concurrent profile setup, stale mode
 sources and initially incorrect query results. Database health now waits for the
 TCP server rather than the temporary initialization socket. The gateway regression
 receives and hashes a complete 16 MiB export after half-closing the request.
+
+The November 30 browser follow-up reproduced remote CDN timeouts even though the
+home page itself returned HTTP 200. The application now bundles the pinned CDN
+snapshot, and its build verifies all 28 configured asset paths. With requests to
+`cdn.intermine.org` blocked, a browser reload reached DOM ready in 256 ms and full
+load in 270 ms, loaded eight CDN resources locally, and produced no JavaScript
+exceptions or dialogs. The empty RSS configuration now skips its unnecessary DWR
+request. The legacy page still lacks mine-specific logo/favicon assets; those
+404s are separate from the fixed script-loading failure.
+
+The final rebuilt application passed the five query result/hash comparisons in
+`evidence/local-cdn-final/`. Repeated medians were 8.4–13.1 ms. Twenty local Python
+tests and ten browser regression tests passed, and the Java 21 core WAR built.
+This validates local asset loading and the bounded API workload, not every legacy
+UI interaction or search indexing.
 
 Run the unit and gateway checks with:
 

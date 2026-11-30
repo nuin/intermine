@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+import cdn
 from local_env import read_settings
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -148,6 +149,10 @@ def prepare():
     destination = STATE / "deploy/yeastmine"
     destination.mkdir()  # Refuse to overwrite a running or partially built application.
     copy_web_content(artifacts[0], destination)
+    cdn.install(STATE / "input" / cdn.ARCHIVE, destination / "cdn")
+    cdn.verify_references(
+        (destination / "WEB-INF/global.web.properties").read_text(), destination / "cdn"
+    )
     libraries = destination / "WEB-INF/lib"
     libraries.mkdir(exist_ok=True)
     copy_libraries(artifacts[1], libraries)
@@ -188,7 +193,7 @@ def prepare():
     (STATE / "model/admin-profile.xml").chmod(0o600)
     manifest = {
         str(path.relative_to(ROOT)): hashlib.sha256(path.read_bytes()).hexdigest()
-        for path in artifacts
+        for path in artifacts + [STATE / "input" / cdn.ARCHIVE]
     }
     (STATE / "evidence/runtime-inputs.json").write_text(
         json.dumps(manifest, indent=2) + "\n"

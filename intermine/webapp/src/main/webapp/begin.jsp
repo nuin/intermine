@@ -284,6 +284,9 @@
         months[6]="Jul"; months[7]="Aug"; months[8]="Sep"; months[9]="Oct"; months[10]="Nov"; months[11]="Dec";
 
         $(document).ready(function () {
+                if (!feedURL) {
+                        return;
+                }
                 // DWR fetch, see AjaxServices.java
                 AjaxServices.getNewsPreview(feedURL, function (data) {
                         if (data) {
