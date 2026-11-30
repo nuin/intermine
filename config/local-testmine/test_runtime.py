@@ -11,6 +11,42 @@ SPEC.loader.exec_module(runtime)
 
 
 class RuntimeTests(unittest.TestCase):
+    def test_prepared_model_must_match_database(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "model.xml"
+            path.write_text('<model name="genomic"><class name="Gene"/></model>')
+            with self.assertRaisesRegex(ValueError, "database model"):
+                runtime.validate_database_model(
+                    path, '<model name="genomic"><class name="Protein"/></model>'
+                )
+
+    def test_obsolete_model_classes_are_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "model.xml"
+            model.write_text(
+                '<model name="genomic" package="org.intermine.model.bio"><class name="Gene"/></model>'
+            )
+            classes = root / "classes/org/intermine/model/bio"
+            classes.mkdir(parents=True)
+            (classes / "Gene.class").write_bytes(b"compiled fixture")
+            (classes / "Obsolete.class").write_bytes(b"compiled stale fixture")
+            with self.assertRaisesRegex(ValueError, "model classes"):
+                runtime.validate_model_classes(model, root / "classes")
+
+    def test_generated_interface_shadow_is_part_of_model(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            model = root / "model.xml"
+            model.write_text(
+                '<model name="genomic" package="org.intermine.model.bio"><class name="Gene" is-interface="true"/></model>'
+            )
+            classes = root / "classes/org/intermine/model/bio"
+            classes.mkdir(parents=True)
+            for name in ["Gene.class", "GeneShadow.class"]:
+                (classes / name).write_bytes(b"compiled fixture")
+            runtime.validate_model_classes(model, root / "classes")
+
     def test_damaged_tomcat_is_rejected(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "tomcat.zip"

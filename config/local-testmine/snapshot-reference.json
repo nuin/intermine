@@ -1,0 +1,33 @@
+{
+  "archiveSha256": "10dce4d2a905602d4aed1d14c4b8bfc315f194214da4e6af22531a9b3a17d79b",
+  "archive": "yeastmine_R64_5_1_rc4.dump",
+  "modelSha256": "d9cf0477b4b25288ffb85702b06dd0f2912375f548c0da4b60d89dbc2b4db3d5",
+  "referenceSource": "Verified local Java 21 replay, November 27 2026; regression reference, not an independent biological truth set",
+  "queries": [
+    {
+      "id": "act1-lookup",
+      "rowCount": 1,
+      "sha256": "feb1f1f7176110be7121999693ff1ca1b93969e977651f706a7aa879ad2ad9a2"
+    },
+    {
+      "id": "act1-go-annotations",
+      "rowCount": 21,
+      "sha256": "8c1c28b5a782a3b505389a82121e64210ea22e0928fa86a6e4b4dafdfa2bfeb9"
+    },
+    {
+      "id": "act1-protein",
+      "rowCount": 1,
+      "sha256": "c87264d0f366a7b5c67eb3b177b2bed53e91050983e214c7b187395f911cc27e"
+    },
+    {
+      "id": "yeast-gene-page",
+      "rowCount": 100,
+      "sha256": "bdc3461c68ed806929d15d9746968ce24bcbe60fbd72885fd9a2ece5c110b641"
+    },
+    {
+      "id": "yeast-gene-later-page",
+      "rowCount": 100,
+      "sha256": "eeba3fd42a6872e3b44fb90e4626576e4b9a84776a87736796360128fed622ae"
+    }
+  ]
+}

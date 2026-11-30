@@ -1,6 +1,7 @@
 """Manage the isolated local biological test mine without touching existing databases."""
 
 import argparse
+import fcntl
 import hashlib
 import json
 import os
@@ -9,12 +10,20 @@ import secrets
 import subprocess
 import sys
 import time
+from contextlib import contextmanager
 from pathlib import Path
+
+from local_env import docker_environment
 
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(__file__).resolve().parent
 STATE = ROOT / "intermine/build/yeastmine-test"
 DATABASE = "yeastmine_test"
+USER_RELATIONS_SQL = """SELECT count(*) FROM pg_class c
+JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname NOT IN ('pg_catalog','information_schema')
+AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp_%'
+AND c.relkind IN ('r','p','v','m','S','f')"""
 
 
 def verify_archive(archive, checksum):
@@ -52,8 +61,11 @@ def initialize(state=STATE):
 
 
 def compose(*arguments, capture=False, output=None):
+    environment = docker_environment(STATE)
     command = [
         "docker",
+        "--host",
+        environment["DOCKER_HOST"],
         "compose",
         "--project-name",
         "intermine-yeastmine-test",
@@ -69,6 +81,7 @@ def compose(*arguments, capture=False, output=None):
         text=True,
         stdout=subprocess.PIPE if capture else output,
         stderr=subprocess.STDOUT if output else None,
+        env=environment,
     )
 
 
@@ -109,10 +122,22 @@ def run_builder(target):
 
 def prepare_runtime():
     import runtime
+    from benchmark import require_snapshot
 
+    require_snapshot(
+        json.loads((STATE / "evidence/restore.json").read_text())["sha256"]
+    )
+    compose("up", "-d", "--wait", "database")
+    runtime.validate_database_model(
+        STATE / "model/genomic_model.xml",
+        database_sql("SELECT value FROM intermine_metadata WHERE key='model'"),
+    )
     runtime.prepare()
     compose("build", "builder")
     run_builder("model")
+    runtime.validate_model_classes(
+        STATE / "model/genomic_model.xml", STATE / "deploy/yeastmine/WEB-INF/classes"
+    )
     runtime.package_war()
     subprocess.run(
         [
@@ -125,24 +150,36 @@ def prepare_runtime():
     compose("build", "app")
 
 
+@contextmanager
+def profile_lock():
+    descriptor = os.open(STATE / "profile.lock", os.O_WRONLY | os.O_CREAT, 0o600)
+    with os.fdopen(descriptor, "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise RuntimeError("Profile initialization is already running") from error
+        try:
+            yield
+        finally:
+            fcntl.flock(lock, fcntl.LOCK_UN)
+
+
 def initialize_profile():
-    require_empty_database(
-        database_sql(
-            "SELECT count(*) FROM pg_tables WHERE schemaname='public'",
-            database="yeastmine_test_profile",
+    with profile_lock():
+        require_empty_database(
+            database_sql(USER_RELATIONS_SQL, database="yeastmine_test_profile")
         )
-    )
-    for target in ["profile", "profile-metadata", "profile-user"]:
-        run_builder(target)
-    if (
-        database_sql(
-            "SELECT count(*) FROM userprofile", database="yeastmine_test_profile"
-        ).strip()
-        != "1"
-    ):
-        raise ValueError(
-            "Local admin profile initialization did not create exactly one user"
-        )
+        for target in ["profile", "profile-metadata", "profile-user"]:
+            run_builder(target)
+        if (
+            database_sql(
+                "SELECT count(*) FROM userprofile", database="yeastmine_test_profile"
+            ).strip()
+            != "1"
+        ):
+            raise ValueError(
+                "Local admin profile initialization did not create exactly one user"
+            )
 
 
 def benchmark(args):
@@ -161,12 +198,11 @@ def restore(archive, checksum):
     if archive.parent != (STATE / "input").resolve():
         raise ValueError("Place the archive in this stack's input directory")
     digest = verify_archive(archive, checksum)
+    from benchmark import require_snapshot
+
+    require_snapshot(digest)
     compose("up", "-d", "--wait", "database")
-    require_empty_database(
-        database_sql("""SELECT count(*) FROM pg_class c
-        JOIN pg_namespace n ON n.oid=c.relnamespace
-        WHERE n.nspname='public' AND c.relkind IN ('r','p','S')""")
-    )
+    require_empty_database(database_sql(USER_RELATIONS_SQL))
     started = time.monotonic()
     with (STATE / "logs/restore.log").open("x") as output:
         compose(

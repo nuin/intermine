@@ -27,6 +27,7 @@ jobs:
     - run: npm test --prefix config/ci/browser
     - run: node --test bio/webapp/src/test/js/*.test.cjs
     - run: node --test config/performance/*.test.cjs
+    - run: node --test config/local-testmine/*.test.cjs
     - uses: actions/setup-python@v7
       with:
         python-version: '3.10'

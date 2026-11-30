@@ -9,6 +9,8 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from local_env import read_settings
+
 ROOT = Path(__file__).resolve().parents[2]
 CONFIG = Path(__file__).resolve().parent
 STATE = ROOT / "intermine/build/yeastmine-test"
@@ -39,6 +41,32 @@ def validate_model(path):
         or not model.findall("class")
     ):
         raise ValueError("Expected the restored genomic biological model")
+
+
+def validate_database_model(path, database_model):
+    if path.read_text().strip() != database_model.strip():
+        raise ValueError("Prepared model differs from the current database model")
+
+
+def validate_model_classes(model_path, classes):
+    model = ET.parse(model_path).getroot()
+    expected = {
+        entry.attrib["name"].rsplit(".", 1)[-1] + ".class"
+        for entry in model.findall("class")
+    }
+    expected.update(
+        entry.attrib["name"].rsplit(".", 1)[-1] + "Shadow.class"
+        for entry in model.findall("class")
+        if entry.get("is-interface") == "true"
+    )
+    actual = {
+        path.name for path in (classes / "org/intermine/model/bio").glob("*.class")
+    }
+    if actual != expected:
+        raise ValueError(
+            "Generated model classes differ from the stored model: "
+            + str(sorted(actual ^ expected))
+        )
 
 
 def local_properties(password, admin_password):
@@ -114,7 +142,7 @@ def prepare():
             raise FileNotFoundError(
                 "Build the required artifact first: " + str(artifact)
             )
-    env = dict(line.split("=", 1) for line in (STATE / ".env").read_text().splitlines())
+    env = read_settings(STATE)
     password = admin_password(STATE / "model/admin-profile.xml")
     properties = local_properties(env["TESTMINE_DB_PASSWORD"], password)
     destination = STATE / "deploy/yeastmine"

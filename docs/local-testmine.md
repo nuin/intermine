@@ -40,7 +40,7 @@ images and WARs contain these local credentials: keep these artifacts local.
 
 ## Record an experiment
 
-Requires Python 3.10+, a local `psql` client and Node with JSON reviver source
+Requires macOS or Linux, Python 3.10+, a local `psql` client and Node with JSON reviver source
 support (Node 22 or newer). Docker must be running.
 
 ```sh
@@ -55,7 +55,15 @@ Each unique label creates `evidence/LABEL/` with the exact workload, API results
 before/after PostgreSQL snapshots and SQL deltas. Existing labels are refused.
 Five queries cover ACT1 lookup, GO annotations, proteins and two gene pages, with
 five repeats each. The dataset label includes the archive name and SHA-256.
-ACT1 must resolve to `YFL039C`; baseline comparisons also check all row fingerprints.
+Every run must match all five row counts and fingerprints in the checked-in
+snapshot reference before `api.json` is accepted. This reference is tied to the
+verified archive digest and model. It guards against regressions; it is not an
+independent biological truth set. `api-unverified.json` is retained for diagnosis
+if the comparison fails. Later baseline comparisons check the same fingerprints.
+
+The helper pins the generated state directory, credentials and local Docker Unix
+socket, regardless of ambient Compose variables. It refuses remote Docker hosts.
+Benchmark processes strip ambient PostgreSQL routing settings and API tokens.
 
 Restart before **both** sides when comparing first-use behavior. Application
 restart does not clear the operating-system or PostgreSQL caches. Fully warmed
@@ -106,8 +114,10 @@ python3 config/local-testmine/manage.py benchmark --label initial
 enables local `pg_stat_statements`, analyzes the restored tables and extracts the
 model metadata. `prepare` checks Tomcat's published SHA-512, creates a stack-owned
 Java 21 build image, generates the genomic classes, verifies the WAR's class
-providers and builds the application image. `profile` requires an empty local
-profile database and seeds one local administrator. Its schema, metadata and
+providers and builds the application image. It compares the input model with the
+database, generates into a fresh source directory and checks the compiled class
+set. `profile` refuses existing user tables, views or sequences, holds an exclusive
+setup lock and seeds one local administrator. Its schema, metadata and
 account steps use separate JVMs because schema creation closes its connection pool.
 
 Setup refuses to overwrite initialized credentials, existing application staging
@@ -134,9 +144,18 @@ search experiments. The local properties intentionally define a small set of cla
 keys and autocomplete fields; they do not assert parity with production search.
 
 For an intentional full reset, first stop this stack and back up any experiments.
-Remove only the Compose project's `intermine-yeastmine-test_database` and
-`intermine-yeastmine-test_solr` volumes, and move its ignored state directory to an
-unused backup name. Then repeat initialization and restore. Do not remove the
+Using the same local Docker context verified by `manage.py status`, remove this
+project's containers and volumes explicitly:
+
+```sh
+docker compose --project-name intermine-yeastmine-test \
+  --env-file intermine/build/yeastmine-test/.env \
+  -f config/local-testmine/compose.yaml down --volumes
+```
+
+This deletes the local test database and Solr indexes. Then move its ignored state
+directory to an unused backup name and repeat initialization and restore. Merely
+stopping containers does not release their volume references. Do not remove the
 separate `intermine-pg18-validation` volume or run a global Docker prune.
 
 ## Validation on November 27, 2026
@@ -154,3 +173,27 @@ investigate the first-use SQL and fetch sizes before adding another cache.
 
 The earlier Employee validation containers were already stopped when checked;
 this setup did not start, reset or remove them. Production RDS was not changed.
+
+The final review added guards for ambient connection settings, remote Docker
+contexts, existing profile views/sequences, concurrent profile setup, stale model
+sources and initially incorrect query results. Database health now waits for the
+TCP server rather than the temporary initialization socket. The gateway regression
+receives and hashes a complete 16 MiB export after half-closing the request.
+
+Run the unit and gateway checks with:
+
+```sh
+python3 -m unittest discover -s config/local-testmine
+node --test config/local-testmine/gateway.test.cjs
+```
+
+The profile-preservation integration check uses a disposable, network-isolated
+container; it does not use the installed test mine:
+
+```sh
+docker run --rm -d --name intermine-yeastmine-guard-check --network none \
+  -e POSTGRES_PASSWORD=local-guard-fixture intermine-local-testmine-postgres:15.17
+# Wait for pg_isready in this container before running the check.
+python3 config/local-testmine/verify_profile_guards.py
+docker stop intermine-yeastmine-guard-check
+```

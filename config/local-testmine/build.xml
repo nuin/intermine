@@ -6,10 +6,13 @@
     <fileset dir="deploy/yeastmine/WEB-INF/lib" includes="*.jar"/>
   </path>
   <target name="model">
-    <mkdir dir="generated"/>
+    <available file="${classes}/org/intermine/model/bio" property="has.model.classes"/>
+    <fail if="has.model.classes" message="Generate into a fresh prepared application directory"/>
+    <tempfile property="generated.dir" destDir="." prefix="generated-" createfile="false"/>
+    <mkdir dir="${generated.dir}"/>
     <taskdef name="modelOutput" classname="org.intermine.task.ModelOutputTask" classpathref="runtime"/>
-    <modelOutput model="genomic" destDir="generated" type="java"/>
-    <javac srcdir="generated" destdir="${classes}" release="21" includeantruntime="false" classpathref="runtime"/>
+    <modelOutput model="genomic" destDir="${generated.dir}" type="java"/>
+    <javac srcdir="${generated.dir}" destdir="${classes}" release="21" includeantruntime="false" classpathref="runtime"/>
   </target>
   <target name="profile">
     <mkdir dir="model/tmp"/>
