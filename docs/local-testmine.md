@@ -43,6 +43,13 @@ images and WARs contain these local credentials: keep these artifacts local.
 Requires macOS or Linux, Python 3.10+, a local `psql` client and Node with JSON reviver source
 support (Node 22 or newer). Docker must be running.
 
+On this Mac, PostgreSQL 18's client is installed but not linked into the default
+shell path. Before benchmarking, use:
+
+```sh
+export PATH="/opt/homebrew/opt/postgresql@18/bin:$PATH"
+```
+
 ```sh
 python3 config/local-testmine/manage.py restart
 python3 config/local-testmine/manage.py benchmark --label before-change
@@ -173,6 +180,17 @@ investigate the first-use SQL and fetch sizes before adding another cache.
 
 The earlier Employee validation containers were already stopped when checked;
 this setup did not start, reset or remove them. Production RDS was not changed.
+
+Final verification on November 30 matched both the pinned snapshot reference and
+the saved baseline for all five queries, with deliberately conflicting ambient
+database routing and a dummy API token. The SQL interval contained 25 statement
+patterns. Seventeen local Python tests, the 16 MiB gateway regression and the
+real PostgreSQL view/sequence preservation checks passed; Aislop scored 100 with
+no findings. The existing benchmark suite also passed 32 Node and 12 Python tests.
+
+Code commit `4cabeeb02bbd3bac12d54c474a75fe99a10f2645` passed all eight
+[InterMine CI jobs](https://github.com/nuin/intermine/actions/runs/46466649290)
+and [Checkstyle](https://github.com/nuin/intermine/actions/runs/46466649088).
 
 The final review added guards for ambient connection settings, remote Docker
 contexts, existing profile views/sequences, concurrent profile setup, stale model

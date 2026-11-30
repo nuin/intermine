@@ -53,5 +53,5 @@ ignored `intermine/build/yeastmine-test/` data.
 
 - [x] Run bounded API replay with expected results and database counter snapshots.
 - [x] Verify restart preserves data, existing fixtures remain intact and isolation holds.
-- [ ] Perform one fresh review, fix important findings, run Aislop/relevant CI,
+- [x] Perform one fresh review, fix important findings, run Aislop/relevant CI,
   commit/push and leave the working mine running with its local URL documented.

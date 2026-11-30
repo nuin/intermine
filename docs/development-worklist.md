@@ -1,6 +1,6 @@
 # Development worklist
 
-Updated 2026-11-27 from the user's selected order. Retain the InterMine and BlueGenes
+Updated 2026-11-30 from the user's selected order. Retain the InterMine and BlueGenes
 names and collaborate with Gos Micklem on upstream integration.
 
 | Item | Status | Scope |
