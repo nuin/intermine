@@ -771,12 +771,12 @@ public class FlyBaseProcessor extends SequenceProcessor
             if (uniqueName.startsWith("FBal")) {
                 // fix type of allele "gene" features
                 realInterMineType = "Allele";
-            } else {
-                if (!locatedGeneIds.contains(featureId.intValue())) {
-                    // ignore genes with no location
-                    return null;
-                }
             }
+            // gap 3: load genes without a genome location (BDSC stock lookups)
+        }
+        // gap 5: load FBti insertion_site as the TransposableElementInsertionSite class
+        if ("insertion_site".equals(chadoFeatureType)) {
+            realInterMineType = "TransposableElementInsertionSite";
         }
 
         // ignore unknown chromosome from dpse
@@ -883,7 +883,7 @@ public class FlyBaseProcessor extends SequenceProcessor
             "chromosome_band", "transposable_element_insertion_site",
             CHROMOSOME_STRUCTURE_VARIATION_SO_NAME,
             "point_mutation", "natural_transposable_element",
-            "transposable_element"
+            "transposable_element", "insertion_site"
     );
 
     /**
