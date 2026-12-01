@@ -10,26 +10,33 @@ package org.intermine.bio.postprocess;
  *
  */
 
+import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
 import org.apache.log4j.Logger;
 import org.intermine.metadata.ClassDescriptor;
+import org.intermine.metadata.CollectionDescriptor;
 import org.intermine.metadata.ConstraintOp;
+import org.intermine.metadata.FieldDescriptor;
 import org.intermine.metadata.Model;
 import org.intermine.metadata.TypeUtil;
 import org.intermine.model.InterMineObject;
 import org.intermine.model.bio.OntologyTerm;
 import org.intermine.model.bio.SOTerm;
-import org.intermine.bio.util.PostProcessUtil;
 import org.intermine.objectstore.ObjectStore;
+import org.intermine.objectstore.query.BagConstraint;
 import org.intermine.objectstore.query.ConstraintSet;
 import org.intermine.objectstore.query.ContainsConstraint;
 import org.intermine.objectstore.query.Query;
 import org.intermine.objectstore.query.QueryClass;
+import org.intermine.objectstore.query.QueryCollectionReference;
+import org.intermine.objectstore.query.QueryField;
 import org.intermine.objectstore.query.QueryObjectReference;
 import org.intermine.objectstore.query.Results;
 import org.intermine.objectstore.query.ResultsRow;
@@ -51,6 +58,7 @@ public class PopulateChildFeaturesProcess extends PostProcessor
     private static final Logger LOG = Logger.getLogger(PopulateChildFeaturesProcess.class);
     private Model model;
     private static final String TARGET_COLLECTION = "childFeatures";
+    private static final int PARENT_BATCH_SIZE = 1000;
     private Map<String, Set<CollectionHolder>> parentToChildren
             = new HashMap<String, Set<CollectionHolder>>();
 
@@ -67,14 +75,14 @@ public class PopulateChildFeaturesProcess extends PostProcessor
     /**
      * {@inheritDoc}
      * <br/>
-     * Main post-processing routine. Fill in the Gene.introns collection
-     * from Gene.introns
+     * Populate childFeatures from the collections selected by the sequence ontology.
      * @throws ObjectStoreException if the objectstore throws an exception
      */
     public void postProcess()
             throws ObjectStoreException {
 
         model = Model.getInstanceByName("genomic");
+        parentToChildren.clear();
 
         Map<String, SOTerm> soTerms = populateSOTermMap(osw.getObjectStore());
         Query q = getAllParents();
@@ -83,22 +91,20 @@ public class PopulateChildFeaturesProcess extends PostProcessor
         osw.beginTransaction();
         int parentCount = 0;
         int childCount = 0;
+        Class<?> featureClass = model.getClassDescriptorByName("SequenceFeature").getType();
 
         while (resIter.hasNext()) {
-            ResultsRow<InterMineObject> rr = (ResultsRow<InterMineObject>) resIter.next();
-            InterMineObject parent = rr.get(0);
-            SOTerm soTerm = (SOTerm) rr.get(1);
-            try {
-                InterMineObject o = PostProcessUtil.cloneInterMineObject(parent);
-                Set<InterMineObject> newCollection = getChildFeatures(soTerms, soTerm, o);
-                if (newCollection != null && !newCollection.isEmpty()) {
-                    o.setFieldValue(TARGET_COLLECTION, newCollection);
-                    osw.store(o);
-                    parentCount++;
-                    childCount += newCollection.size();
+            List<ResultsRow<InterMineObject>> batch = new ArrayList<>();
+            while (resIter.hasNext() && batch.size() < PARENT_BATCH_SIZE) {
+                batch.add((ResultsRow<InterMineObject>) resIter.next());
+            }
+            Map<Integer, Set<Integer>> children = getChildFeatures(soTerms, batch);
+            for (Map.Entry<Integer, Set<Integer>> entry : children.entrySet()) {
+                for (Integer childId : entry.getValue()) {
+                    osw.addToCollection(entry.getKey(), featureClass, TARGET_COLLECTION, childId);
                 }
-            } catch (IllegalAccessException e) {
-                throw new RuntimeException("Failed to clone object:" + e);
+                parentCount++;
+                childCount += entry.getValue().size();
             }
         }
         osw.commitTransaction();
@@ -106,41 +112,70 @@ public class PopulateChildFeaturesProcess extends PostProcessor
                 + " parent features. ");
     }
 
-    // for each collection in this class (e.g. Gene), test if it's a child feature
-    @SuppressWarnings("unchecked")
-    private Set<InterMineObject> getChildFeatures(Map<String, SOTerm> soTerms, SOTerm soTerm,
-                                                  InterMineObject o) {
-        // e.g. gene
-        String parentSOTerm = soTerm.getName();
-
-        // if we have not seen this class before, set relationships
-        if (parentToChildren.get(parentSOTerm) == null) {
-            populateParentChildMap(soTerms, parentSOTerm);
-        }
-
-        Set<InterMineObject> newCollection = new HashSet<InterMineObject>();
-
-        Set<CollectionHolder> childHolders = parentToChildren.get(parentSOTerm);
-        if (childHolders == null) {
-            return null;
-        }
-        for (CollectionHolder h : childHolders) {
-            String childCollectionName = h.getCollectionName();
-            String childClassName = h.getClassName();
-            try {
-                Set<InterMineObject> childObjects
-                        = (Set<InterMineObject>) o.getFieldValue(childCollectionName);
-                newCollection.addAll(childObjects);
-            } catch (IllegalAccessException e) {
-                LOG.error("couldn't set relationship between " + parentSOTerm + " and "
-                        + childClassName);
-                return null;
+    private Map<Integer, Set<Integer>> getChildFeatures(Map<String, SOTerm> soTerms,
+            List<ResultsRow<InterMineObject>> batch) {
+        Map<CollectionDescriptor, Set<Integer>> parentsByCollection = new HashMap<>();
+        for (ResultsRow<InterMineObject> row : batch) {
+            InterMineObject parent = row.get(0);
+            String termName = ((SOTerm) row.get(1)).getName();
+            if (!parentToChildren.containsKey(termName)) {
+                populateParentChildMap(soTerms, termName);
+            }
+            Set<CollectionDescriptor> collections = getChildCollections(parent, termName);
+            for (CollectionDescriptor collection : collections) {
+                parentsByCollection.computeIfAbsent(collection, key -> new HashSet<>())
+                    .add(parent.getId());
             }
         }
-        return newCollection;
+        Map<Integer, Set<Integer>> children = new HashMap<>();
+        for (Map.Entry<CollectionDescriptor, Set<Integer>> entry : parentsByCollection.entrySet()) {
+            Results rows = osw.getObjectStore().execute(getCollectionQuery(
+                entry.getKey(), entry.getValue()));
+            for (Object result : rows) {
+                ResultsRow<?> row = (ResultsRow<?>) result;
+                children.computeIfAbsent((Integer) row.get(0), key -> new HashSet<>())
+                    .add((Integer) row.get(1));
+            }
+        }
+        return children;
+    }
+
+    private Set<CollectionDescriptor> getChildCollections(InterMineObject parent, String termName) {
+        Map<String, FieldDescriptor> fields = model.getFieldDescriptorsForClass(parent.getClass());
+        Set<CollectionDescriptor> collections = new HashSet<>();
+        for (CollectionHolder holder : parentToChildren.get(termName)) {
+            FieldDescriptor field = fields.get(holder.getCollectionName());
+            if (!(field instanceof CollectionDescriptor)) {
+                LOG.error("couldn't set relationship between " + termName + " and "
+                    + holder.getClassName());
+                return Collections.emptySet();
+            }
+            collections.add((CollectionDescriptor) field);
+        }
+        return collections;
+    }
+
+    private Query getCollectionQuery(CollectionDescriptor collection, Set<Integer> parentIds) {
+        Query query = new Query();
+        query.setDistinct(false);
+        QueryClass parent = new QueryClass(collection.getClassDescriptor().getType());
+        QueryClass child = new QueryClass(collection.getReferencedClassDescriptor().getType());
+        query.addFrom(parent);
+        query.addFrom(child);
+        QueryField parentId = new QueryField(parent, "id");
+        query.addToSelect(parentId);
+        query.addToSelect(new QueryField(child, "id"));
+        ConstraintSet constraints = new ConstraintSet(ConstraintOp.AND);
+        constraints.addConstraint(new BagConstraint(parentId, ConstraintOp.IN, parentIds));
+        constraints.addConstraint(new ContainsConstraint(new QueryCollectionReference(parent,
+            collection.getName()), ConstraintOp.CONTAINS, child));
+        query.setConstraint(constraints);
+        return query;
     }
 
     private void populateParentChildMap(Map<String, SOTerm> soTerms, String parentSOTermName) {
+        Set<CollectionHolder> children = new HashSet<CollectionHolder>();
+        parentToChildren.put(parentSOTermName, children);
         String parentClsName = TypeUtil.javaiseClassName(parentSOTermName);
         ClassDescriptor cd = model.getClassDescriptorByName(parentClsName);
         if (cd == null) {
@@ -151,7 +186,6 @@ public class PopulateChildFeaturesProcess extends PostProcessor
 
         // all intermine collections for gene
         Map<String, Class<?>> childCollections = model.getCollectionsForClass(parentClass);
-        Set<CollectionHolder> children = new HashSet<CollectionHolder>();
 
         // for each collection, see if this is a child class
         for (Map.Entry<String, Class<?>> entry : childCollections.entrySet()) {
@@ -196,8 +230,6 @@ public class PopulateChildFeaturesProcess extends PostProcessor
         if (children.size() > 0) {
             LOG.info("Adding " + children.size() + " children to parent class "
                     + parentSOTermName);
-            // don't do it if parent exon or transposon fragment, see Engine.java
-            parentToChildren.put(parentSOTermName, children);
         }
     }
 

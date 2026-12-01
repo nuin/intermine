@@ -1,0 +1,137 @@
+{
+  "baseline_commit": "302aaf88641d763aefbd33f23c7200236ae3fe57",
+  "baseline_source_sha256": "5433c9c4d46248a3a652938d9ac0545b6de4e2a32df5129588ce4198af0d4c6a",
+  "candidate_source_sha256": "0322ef9ef845090149052636ca21bbee205fd617ac2c370a4688851a0871d790",
+  "archive_sha256": "10dce4d2a905602d4aed1d14c4b8bfc315f194214da4e6af22531a9b3a17d79b",
+  "model_sha256": "d9cf0477b4b25288ffb85702b06dd0f2912375f548c0da4b60d89dbc2b4db3d5",
+  "sample_counts": {
+    "small": 442,
+    "large": 4056,
+    "scale": 20150
+  },
+  "sample_id_sha256": {
+    "small": "a0b88f7a75a6c74e3f36f5c083275f6126e536647d5a88054072151688467352",
+    "large": "e57ee7ef87592c7c393c4d69abc1a493cb2e61d8d8d7484c04328309e279a7ad",
+    "scale": "29b464f25dfca26a741d54de6983284294eb42cac30bbb3554401e715b448135"
+  },
+  "runs": [
+    {
+      "variant": "baseline",
+      "size": "small",
+      "wall_seconds": 3.7994136250345036,
+      "process_millis": 3199,
+      "edges": 73,
+      "sha256": "e93920f6a45949ff09d05241608a2cbe8cc4c6c60a90cf239391dcee690caa1d",
+      "label": "baseline-small-2"
+    },
+    {
+      "variant": "baseline",
+      "size": "large",
+      "wall_seconds": 13.748830041033216,
+      "process_millis": 13231,
+      "edges": 851,
+      "sha256": "6a3585400b63c8f22ef30c4aa421010290da59de6780294c1ebed99ac7918390",
+      "label": "baseline-large-1"
+    },
+    {
+      "variant": "candidate",
+      "size": "large",
+      "wall_seconds": 1.2957870420068502,
+      "process_millis": 780,
+      "edges": 851,
+      "sha256": "6a3585400b63c8f22ef30c4aa421010290da59de6780294c1ebed99ac7918390",
+      "label": "candidate-large-1"
+    },
+    {
+      "variant": "baseline",
+      "size": "scale",
+      "wall_seconds": 45.85600708296988,
+      "process_millis": 45108,
+      "sql_calls": 44510,
+      "sql_exec_ms": 5671.480624000001,
+      "edges": 4141,
+      "sha256": "15e572656075408301f77218a62f58d36841eea787cc934834a3ca2f7f4b3936",
+      "label": "baseline-scale-1"
+    },
+    {
+      "variant": "candidate",
+      "size": "scale",
+      "wall_seconds": 3.804101165966131,
+      "process_millis": 2970,
+      "sql_calls": 233,
+      "sql_exec_ms": 2611.342655,
+      "edges": 4141,
+      "sha256": "15e572656075408301f77218a62f58d36841eea787cc934834a3ca2f7f4b3936",
+      "label": "candidate-scale-1"
+    },
+    {
+      "variant": "candidate",
+      "size": "scale",
+      "wall_seconds": 3.0119702090742067,
+      "process_millis": 2275,
+      "sql_calls": 233,
+      "sql_exec_ms": 1861.183672,
+      "edges": 4141,
+      "sha256": "15e572656075408301f77218a62f58d36841eea787cc934834a3ca2f7f4b3936",
+      "label": "candidate-scale-2"
+    },
+    {
+      "variant": "baseline",
+      "size": "scale",
+      "wall_seconds": 73.28191500005778,
+      "process_millis": 71902,
+      "sql_calls": 44510,
+      "sql_exec_ms": 7288.470264000006,
+      "edges": 4141,
+      "sha256": "15e572656075408301f77218a62f58d36841eea787cc934834a3ca2f7f4b3936",
+      "label": "baseline-scale-final"
+    },
+    {
+      "variant": "candidate",
+      "size": "all",
+      "wall_seconds": 12.30724154098425,
+      "process_millis": 11729,
+      "sql_calls": 3099,
+      "sql_exec_ms": 9183.830408999998,
+      "edges": 83013,
+      "sha256": "859c47ec5d0c12da06acfd7499a71aa270503701478bb5ea259ca4b31964cdd5",
+      "label": "candidate-all-1"
+    },
+    {
+      "variant": "candidate",
+      "size": "all",
+      "wall_seconds": 13.566427667043172,
+      "process_millis": 12895,
+      "sql_calls": 3099,
+      "sql_exec_ms": 9256.799424,
+      "edges": 83013,
+      "sha256": "859c47ec5d0c12da06acfd7499a71aa270503701478bb5ea259ca4b31964cdd5",
+      "label": "candidate-all-final-public"
+    }
+  ],
+  "full_reference_comparison": {
+    "features": "554214",
+    "eligible_features": "402542",
+    "reference_edges": "83013",
+    "missing_from_candidate": "0",
+    "new_in_candidate": "0"
+  },
+  "excluded_run": {
+    "label": "baseline-scale-2",
+    "reason": "Regression fixtures overlapped timing and edge capture. Excluded; repeated with an exclusive lock."
+  },
+  "harness_configuration_trial": {
+    "label": "candidate-all-public",
+    "process_millis": 36307,
+    "edges": 83013,
+    "sha256": "859c47ec5d0c12da06acfd7499a71aa270503701478bb5ea259ca4b31964cdd5",
+    "reason": "Output matched, but the new alias initially lacked production object-store options; excluded from comparable timing results. Corrected and rerun as candidate-all-final-public."
+  },
+  "regression_tests": {
+    "count": 3,
+    "baseline": "passed",
+    "candidate": "passed",
+    "standard_genomic_model_compilation": "passed",
+    "runtime_model": "restored YeastMine rc4"
+  }
+}

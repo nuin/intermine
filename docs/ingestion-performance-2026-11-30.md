@@ -3,7 +3,9 @@
 The first optimization target is `populate-child-features`. It took about 54
 minutes in each of the two most recent weekly builds. Together with
 `diopt-orthologs` and `sgd`, it accounted for 71.4% of timed project actions on
-November 28. No ingestion optimization has been applied yet.
+November 28. The subsequent [batched implementation and local validation](child-feature-performance-2026-12-01.md)
+show about a 15× improvement on the first larger sample with identical relationships.
+Production remains unchanged.
 
 ## Evidence
 
