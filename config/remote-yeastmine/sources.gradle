@@ -1,0 +1,42 @@
+buildscript {
+    repositories {
+        maven { url uri('/work/maven') }
+        mavenCentral()
+    }
+    dependencies { classpath 'org.intermine:plugin:6.0.0-SNAPSHOT' }
+}
+ext {
+    bioVersion = '6.0.0-SNAPSHOT'
+    imVersion = '6.0.0-SNAPSHOT'
+}
+apply from: '/work/config/common.gradle'
+subprojects {
+    apply plugin: 'dbmodel'
+    apply plugin: 'biosource-dbmodel'
+    apply plugin: 'maven-publish'
+    configurations { mergeModel }
+    dependencies {
+        api 'org.intermine:bio-core:6.0.0-SNAPSHOT'
+        api 'org.intermine:intermine-integrate:6.0.0-SNAPSHOT'
+        api 'org.intermine:intermine-objectstore:6.0.0-SNAPSHOT'
+        api 'org.intermine:intermine-model:6.0.0-SNAPSHOT'
+        api 'commons-collections:commons-collections:3.2.2'
+        api 'commons-lang:commons-lang:2.6'
+        bioModel('org.intermine:bio-model:6.0.0-SNAPSHOT') { transitive = false }
+        mergeModel 'org.intermine:intermine-objectstore:6.0.0-SNAPSHOT'
+        mergeModel 'org.intermine:intermine-model:6.0.0-SNAPSHOT'
+        mergeModel 'ch.qos.reload4j:reload4j:1.2.22'
+        mergeModel "org.slf4j:slf4j-reload4j:${runtimeVersions.slf4j}"
+        mergeModel 'commons-lang:commons-lang:2.6'
+    }
+    dbModelConfig {
+        objectStoreName = 'os.production'
+        modelName = 'genomic'
+        defaultInterminePropertiesFile = 'default.intermine.production.properties'
+    }
+    bioSourceDBModelConfig { globalAdditionsFile = 'yeastmine-global_additions.xml' }
+    publishing {
+        publications { mavenJava(MavenPublication) { from components.java } }
+        repositories { maven { name = 'Build'; url uri('/work/maven') } }
+    }
+}

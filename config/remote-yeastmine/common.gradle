@@ -1,0 +1,40 @@
+subprojects {
+    apply plugin: 'java-library'
+    group = 'org.intermine'
+    version = '6.0.0-SNAPSHOT'
+    sourceCompatibility = JavaVersion.VERSION_21
+    targetCompatibility = JavaVersion.VERSION_21
+    apply from: '/work/config/runtime-dependencies.gradle'
+    repositories {
+        exclusiveContent {
+            forRepository { maven { url uri('/work/maven') } }
+            filter { includeGroup 'org.intermine' }
+        }
+        mavenCentral()
+        maven { url 'https://www.ebi.ac.uk/Tools/maven/repos/content/groups/ebi-repo/' }
+    }
+    configurations.configureEach {
+        resolutionStrategy.eachDependency { dependency ->
+            if (dependency.requested.group == 'org.intermine'
+                    && dependency.requested.version != '6.0.0-SNAPSHOT') {
+                throw new GradleException("Unexpected InterMine version: ${dependency.requested}")
+            }
+        }
+    }
+    dependencies {
+        api 'org.intermine:intermine-resources:6.0.0-SNAPSHOT'
+        api "org.apache.ant:ant:${runtimeVersions.ant}"
+        api "org.postgresql:postgresql:${runtimeVersions.postgresql}"
+        api 'org.javassist:javassist:3.33.0-GA'
+        api 'jakarta.xml.bind:jakarta.xml.bind-api:2.3.2'
+        api 'org.glassfish.jaxb:jaxb-runtime:2.3.2'
+        api 'javax.annotation:javax.annotation-api:1.3.2'
+    }
+    tasks.register('copyMineProperties', Copy) {
+        dependsOn tasks.named('processResources')
+        from('/home/gradle/.intermine/yeastmine.properties')
+        into sourceSets.main.output.resourcesDir
+        rename 'yeastmine.properties', 'intermine.properties'
+    }
+    tasks.named('jar') { exclude 'intermine.properties' }
+}

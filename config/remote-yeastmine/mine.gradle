@@ -1,0 +1,13 @@
+buildscript {
+    repositories {
+        maven { url uri('/work/maven') }
+        mavenCentral()
+    }
+    dependencies { classpath 'org.intermine:plugin:6.0.0-SNAPSHOT' }
+}
+ext {
+    mineName = 'yeastmine'
+    minePropertyFileName = 'yeastmine.properties'
+    minePropertyFile = '/home/gradle/.intermine/yeastmine.properties'
+}
+apply from: '/work/config/common.gradle'

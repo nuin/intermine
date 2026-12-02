@@ -1,0 +1,53 @@
+name: yeastmine-java21-build
+services:
+  database:
+    image: postgres:15.17
+    environment:
+      POSTGRES_USER: experiment
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?missing local database password}
+    command: [postgres, -c, shared_preload_libraries=pg_stat_statements, -c, track_io_timing=on, -c, shared_buffers=1GB, -c, work_mem=32MB, -c, max_connections=40]
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [private]
+    mem_limit: 4g
+    cpus: 2
+    shm_size: 1g
+    healthcheck:
+      test: [CMD, pg_isready, -U, experiment, -d, postgres]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+  solr:
+    image: solr:10.1.0
+    command: [bash, -c, "precreate-core intermine-search && precreate-core intermine-autocomplete && exec solr-foreground --user-managed"]
+    environment:
+      SOLR_HEAP: 768m
+    volumes:
+      - solr:/var/solr
+    networks: [private]
+    mem_limit: 1500m
+    cpus: 1
+  builder:
+    build:
+      context: ./config
+    image: yeastmine-isolated-java21:91bc36cb2e
+    environment:
+      GRADLE_USER_HOME: /work/gradle-cache
+      PGPASSWORD: ${DATABASE_PASSWORD:?missing local database password}
+    volumes:
+      - ./:/work
+      - ./home:/home/gradle
+      - ./inputs:/inputs:ro
+    networks: [private, downloads]
+    mem_limit: 20g
+    cpus: 4
+    depends_on:
+      database:
+        condition: service_healthy
+networks:
+  private:
+    internal: true
+  downloads:
+volumes:
+  database:
+  solr:
