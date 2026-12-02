@@ -724,6 +724,7 @@ public class FlyBaseProcessor extends SequenceProcessor
             + " OR cvterm.name = 'unassigned_supercontig'"
             + " OR cvterm.name = 'ultra_scaffold')"
             + " AND (uniquename LIKE 'Unknown_%' OR uniquename LIKE '%_groupMISC'))"
+            + " AND NOT (uniquename LIKE 'FBog%')"
             + " AND " + getLocatedGeneAllesSql();
     }
 
