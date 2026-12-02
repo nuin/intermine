@@ -1,61 +1,63 @@
-# InterMine / Alliance discussion with Gos
+# InterMine development update for Gos
 
-Working proposal, 1 December 2026. Keep the InterMine and BlueGenes names and
-coordinate small upstream changes with Gos. This note proposes shared Alliance
-login; it does not record an Alliance-wide decision or a production migration.
+1 December 2026. Work is on `nuin/intermine`, branch
+`maintenance/java21-bluegenes`, with paired BlueGenes changes on
+`nuin/bluegenes`, branch `maintenance/java21-intermine6`.
+The aim is to coordinate these changes with your work and contribute them upstream.
 
-## Shared Alliance login
+## Code changes
 
-Use one Alliance Cognito user pool, with application clients for the participating
-deployments, through an optional, provider-neutral OIDC implementation in InterMine.
-AWS supports multiple [application clients in one pool](https://docs.aws.amazon.com/cognito/latest/developerguide/user-pool-settings-client-apps.html).
-BlueGenes remains the primary interface. Each mine retains its profile database
-and permissions: shared login does not automatically share lists across mines.
+- **Java 21 baseline:** the next-major candidate is `6.0.0-SNAPSHOT` and requires
+  Java 21. The build uses Gradle 8.14.7, with updated dependencies, Checkstyle and
+  CI. Earlier stages retained Java 8 compatibility; the current candidate does not.
+- **Search:** Solr/SolrJ 10.1.0 and Lucene 10.6.0. Fixes cover saved-item search,
+  pagination, public/private list filtering, concurrent index updates and error
+  propagation. Failed indexing now fails the build.
+  [Search validation](search-validation-2026-11-20.md).
+- **Database compatibility:** PostgreSQL 18 validation and a logical migration
+  rehearsal cover mine and profile databases, saved lists, sequences and large
+  objects. Metadata writes now propagate failures and clean up transactions.
+  [Database validation](postgresql18-validation-2026-11-19.md).
+- **Authentication and clients:** Nimbus replaces Apache Oltu, registry requests
+  use Java's HTTP client, and browser/BlueGenes login handoff has stronger state,
+  cancellation and logout handling. Real-provider validation remains outstanding.
+  [OAuth scope](oauth-modernization.md).
+- **BlueGenes:** a configurable primary-UI bridge preserves report, list, template
+  and query links, with a documented route back to the legacy interface.
+  Struts/JSP/Tiles retirement and full biological-tool validation remain separate
+  work. [Paired validation](primary-ui-validation-2026-11-24.md).
 
-The key addition is an explicit mapping from **issuer + subject → existing mine
-profile ID**. Cognito recommends `sub` for identity; its issuer identifies the pool.
-See [Cognito token claims](https://docs.aws.amazon.com/cognito/latest/developerguide/amazon-cognito-user-pools-using-the-id-token.html).
-Link an account only after proving control of both identities, or through an
-audited recovery process. Matching email addresses alone must not link accounts.
-Preserve profile IDs, list membership, templates, sharing, and existing API access.
+## Ingestion improvement
 
-**Profile check:** the running YeastMine container currently uses the RDS database
-named `yeastmine_userprofile_test`. A read-only inventory found 35 local accounts,
-68 saved lists and 155 saved templates. All 35 password entries match the legacy
-InterMine hash shape. This is one deployment, not an inventory of all Alliance
-accounts. See the [technical assessment](cognito-profile-assessment-2026-12-01.md).
+Child-feature population now batches parent/child queries and collection writes.
+On a 20,150-feature sample, elapsed time fell from **45.1 s to 3.0 s**, and SQL
+statements from **44,510 to 233**, with identical relationships. The complete
+optimized run reproduced all **83,013 relationships** in the restored snapshot.
+These measurements validate the stage locally; a full production-build speedup
+has not been measured. [Results and reproduction](child-feature-performance-2026-12-01.md).
 
-**Work still needed:** the Nimbus migration supplies OAuth transport, but does not
-yet provide OIDC ID-token validation or PKCE. Add authorization-code login with
-PKCE, state/nonce checks, trusted issuer/audience/signature validation, account
-linking, and explicit session/logout behavior. Cognito supports
-[code grants with PKCE](https://docs.aws.amazon.com/cognito/latest/developerguide/using-pkce-in-authorization-code.html).
-Keep Cognito credentials on the server and retain mine-scoped API authorization.
+## Test infrastructure and validation
 
-Password migration is a separate decision. InterMine's salted SHA-256 format is
-not among Cognito's documented [password-hash import formats](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-using-import-tool.html).
-Start by linking existing accounts; assess reset or first-login migration only if
-Alliance wants to move password ownership to Cognito.
+- A full YeastMine biological snapshot is restored in an isolated Docker test
+  environment with Java 21 and PostgreSQL 15.17. It has a fresh profile database,
+  local InterMine static assets, API replay and SQL-statistics capture. Using
+  PostgreSQL 15 for this workload is separate from the PostgreSQL 18 compatibility
+  tests. [Local test environment](local-testmine.md).
+- An isolated EC2 ingestion run is queued after the current FlyMine build. It
+  uses private PostgreSQL/Solr volumes, pinned InterMine artifacts, copied and
+  hashed file inputs, and a checkpoint before child-feature processing. SGD is
+  still a live read-only source. Fresh ingestion validation is pending.
+- Core, biological-module, client, migration and paired browser checks have passed
+  at the revisions documented in the linked validation records. Production has
+  not been upgraded by this work.
 
-## Development ready to discuss
+## Next work and coordination
 
-- **Java 21 and BlueGenes:** the maintenance branches contain the Java 21 baseline,
-  Nimbus migration, authentication handoff and configurable primary-UI bridge.
-  Paired tests passed; real Cognito login and legacy-framework removal remain open.
-  [Validation](primary-ui-validation-2026-11-24.md), [OAuth scope](oauth-modernization.md).
-- **Ingestion:** child-feature batching reduced one 20,150-feature sample from
-  45.1 s to 3.0 s. Full optimized output matched all 83,013 restored relationships.
-  This is local validation, not a measured full production-build speedup.
-  [Measurements](child-feature-performance-2026-12-01.md).
-- **Next performance work:** a fresh, isolated Java 21 YeastMine build on
-  AllianceMineDev after FlyMine finishes, then ortholog/SGD profiling and query
-  comparisons. Production remains unchanged. [Worklist](development-worklist.md).
-
-## Decisions for the conversation
-
-1. Which upstream branch and reviewers should receive the Java 21, UI and ingestion changes?
-2. Who owns the Alliance user pool, app clients, recovery policy and test environment?
-3. Agree a provider-neutral identity-link model and pilot it on YeastMine plus a
-   second mine, proving existing lists and permissions survive cross-mine login.
-4. Define local-account coexistence, administrator recovery, API-token lifetime,
-   logout and account deletion before deciding on any password migration.
+1. Validate fresh ingestion, replay the old/new child-feature stage from the same
+   checkpoint, then profile ortholog loading and SGD integration.
+2. Investigate slow first-use queries while checking result fingerprints. No new
+   cache layer or PostgreSQL acceleration extension has been introduced.
+3. Compare our branches with your Gradle, dependency and tool updates; agree which
+   changes belong in 5.2 versus 6.0 and split the non-overlapping work into PRs.
+4. Agree reviewers and share useful fixtures and deployed-service tests, including
+   your mini-HumanMine work, before expanding the legacy-framework removal.

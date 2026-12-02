@@ -1,6 +1,7 @@
 # Shared Alliance login: profile assessment
 
-Assessment only, 1 December 2026. The user selected shared Alliance login across
+Audience: Alliance internal planning. Assessment only, 1 December 2026.
+The user selected shared Alliance login across
 mines. No Cognito pool, account, database schema or production setting was changed.
 The Alliance discussion itself and existing pool configuration have not been inspected.
 
@@ -86,6 +87,7 @@ Do not search multiple mines by email and accept the first password match.
 [Hash import](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-using-import-tool.html),
 [first-login migration](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-user-pools-import-using-lambda.html).
 
-The next concrete deliverable is an agreed link schema and a two-mine test plan,
-followed by a provider-neutral implementation reviewed with Gos. A production
-rollout requires a separate, verified account inventory and recovery rehearsal.
+The next concrete deliverable is an agreed link schema and a two-mine test plan
+for the Alliance team. Alliance owns the login policy, pool configuration and
+rollout decisions. A production rollout requires a separate, verified account
+inventory and recovery rehearsal.
