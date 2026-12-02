@@ -14,6 +14,8 @@ The Alliance discussion itself and existing pool configuration have not been ins
 | [OAuthIdentityProfiles](../intermine/webapp/src/main/java/org/intermine/web/logic/oauth2/OAuthIdentityProfiles.java) | Profile selection uses provider and ID; email updates preferences afterwards. | Preserve the separation between identity and contact information. |
 | [PasswordHasher](../intermine/objectstore/src/main/java/org/intermine/util/PasswordHasher.java) | The 88-character format joins a base64 salt and SHA-256 digest of the salt string plus password. | This is not bcrypt, scrypt, Argon2id or PBKDF2-SHA256. Direct import into Cognito's documented hash formats is not compatible. |
 | [OAuth migration](oauth-modernization.md) | Nimbus code exchange and userinfo lookup; no ID-token authentication or PKCE yet. | Cognito support needs protocol and account-linking work, not only endpoint configuration. |
+| [Legacy JWT verifier](../intermine/webapp/src/main/java/org/intermine/webservice/server/JWTVerifier.java) | A separate API-token verifier supports `NAMED_ALIAS`, `ANY` and `WHITELIST`. Audience checking is enabled by default but skips blank/missing `aud`; the algorithm name must end in `withRSA`, unlike Cognito's standard `RS256`. | Keep this existing protocol separate from new OIDC browser login. Do not assume Cognito tokens already work here or configure an unsupported `NONE` strategy. Live settings and keys have not been inspected. |
+| [Token removal](../intermine/api/src/main/java/org/intermine/api/profile/ProfileManager.java) | `removeTokensForProfile` removes temporary tokens from the current process's map; it does not delete permanent tokens or profile API keys. | Define revocation separately for each credential type and across replicas. |
 | [Paired BlueGenes auth](oauth-transactions.md) | Mine-bound transaction handoff; process-local pending state. | Retain mine binding and cancellation checks. Validate deployment affinity or add a shared transaction store before using non-affine replicas. |
 
 The profile schema also includes `userpreferences`, `sharedbag`, `baginvites`,
@@ -49,6 +51,12 @@ collision assessment from that table. Other mines and cross-mine account overlap
 remain unassessed; these counts do not establish which accounts are active.
 
 ## Proposed design and staged validation
+
+Begin with a disposable one-mine OIDC protocol proof using the existing BlueGenes
+handoff. Verify repeat login selects the same test profile, invalid claims and
+callback replay fail, and the legacy API-token route does not gain unintended
+Cognito-token acceptance. Then add explicit linking to existing profiles and
+prove list/permission preservation before the two-mine SSO pilot below.
 
 1. **Separate identity from ownership.** Add a profile identity relation with
    exact issuer, opaque subject and profile reference, with uniqueness on
@@ -91,3 +99,18 @@ The next concrete deliverable is an agreed link schema and a two-mine test plan
 for the Alliance team. Alliance owns the login policy, pool configuration and
 rollout decisions. A production rollout requires a separate, verified account
 inventory and recovery rehearsal.
+
+## Claude consultation
+
+Claude Code reviewed the supplied assessment in a separate CLI conversation with
+tools disabled. It did not independently inspect files or change code. Codex
+checked the legacy JWT and token-removal implementations and corrected several
+claims in the initial response; Claude accepted those corrections.
+
+The resulting recommendation is a one-mine protocol proof, explicit account
+linking with preserved ownership, then a two-mine SSO pilot. Backend work covers
+OIDC validation, identity links, mine credentials and revocation; BlueGenes work
+covers login initiation, the existing mine-bound handoff, link/conflict screens
+and logout. Browser token storage changes need a separate review. Pool ownership,
+app clients, identity providers, recovery, deletion and the target BlueGenes release
+remain Alliance decisions. This consultation did not authorize implementation.
