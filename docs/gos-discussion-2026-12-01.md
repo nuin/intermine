@@ -48,13 +48,17 @@ The prototype includes bounded checkpoint retention, pins, input/artifact
 fingerprints and guards against concurrent writers. Fault-injection tests have
 covered partial commits, interrupted capture/restore and database restart, with
 recovered fixture rows, relationships, sequences and large objects checked. All
-47 disposable PostgreSQL tests pass. Real Java 21 GFF retrieval, loading and
-postprocessing also passed with 50,000 genes and 100,007 objects; an independent
-check matched their identifiers, coordinates and chromosome links to the input.
-The larger pilot loaded 600,007 objects, then exposed a checkpoint guard that
-mistook autovacuum for a build connection. A regression reproduces that failure
-and passes with the fix. The interrupted-build comparison needs rerunning;
-representative full-mine checkpoint overhead remains unmeasured.
+47 disposable PostgreSQL tests pass. The real Java 21 GFF pilot completed with
+300,000 genes and 600,007 objects. After interruption at 500,001 committed objects,
+recovery reused conversion and repeated only loading. Final rows, IDs,
+relationships, schema and sequences matched the uninterrupted control; generated
+identifiers and coordinates also matched the input.
+
+One issue remains: immediate resume was safely blocked while ten loader
+connections were still open. Recovery passed after the old builder container
+exited. Gradle shutdown needs hardening before automatic recovery is ready.
+Representative full-mine checkpoint overhead remains unmeasured.
+[Recovery validation and timings](resumable-build-validation-2026-12-03.md).
 
 This first version retries a whole stage. Recovery after code changes,
 exact-record continuation and a WAL-based checkpoint backend are later work.

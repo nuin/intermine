@@ -71,8 +71,9 @@
 - [x] Write adapter tests for source ordering, direct/XML loaders, expansion of do-sources, missing declarations, prohibited external outputs, live extraction and search classification.
 - [x] Run adapter tests and confirm failures before implementing.
 - [x] Implement plan generation and a separate opt-in command for future isolated builds. Document commands, ownership, storage budgeting, credential handling, pins, live refresh and unsupported recovery after code changes.
-- [ ] Exercise an actual Gradle retrieve/load and postprocess fixture, including more than 500,000 loader objects, on the isolated EC2 environment when prerequisites allow. Record any external blocker explicitly; do not treat Python fixture tests as Gradle proof.
-- [ ] Run all relevant Python tests, Aislop and diff checks; obtain the fresh final code review required by executing-plans, fix substantive findings, then commit and push to the authorized fork branch.
+- [x] Exercise an actual Gradle retrieve/load and postprocess fixture, including more than 500,000 loader objects, on the isolated EC2 environment when prerequisites allow. Record any external blocker explicitly; do not treat Python fixture tests as Gradle proof. The 600,007-object comparison passed after the old builder container exited; immediate resume remains the separate open item below.
+- [ ] Resolve the real-pilot Gradle shutdown case: immediate resume after SIGTERM found ten loader client connections still open. Preserve the connection guard; prove that owned writers stop before automatic recovery.
+- [x] Run all relevant Python tests, Aislop and diff checks; obtain the fresh final code review required by executing-plans, fix substantive findings, then commit and push to the authorized fork branch. Six substantive review findings fixed in b54a0e8923; f90a710631 adds the autovacuum correction, with 47 passing tests and both Aislop scans at 100/no findings.
 
 ## Execution notes
 

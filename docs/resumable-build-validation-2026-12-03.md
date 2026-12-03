@@ -2,7 +2,8 @@
 
 Updated 3 December 2026. The runner remains experimental. Its implementation is
 under `config/build-runner/`, on `maintenance/java21-bluegenes`. This record covers
-the recovery fixes through `b54a0e8923` and the subsequent autovacuum correction.
+the recovery fixes through `b54a0e8923` and autovacuum correction `f90a710631`,
+both pushed to `nuin/intermine`.
 
 ## PostgreSQL recovery tests
 
@@ -82,8 +83,35 @@ the corrected guard permits maintenance while still rejecting client connections
 and replication workers. Checkpoint creation and owned-database cleanup during
 autovacuum, plus the client-blocking regression, passed in 6.019 seconds.
 
-The interrupted-build comparison has not yet passed and must be rerun with this
-fix. These synthetic measurements do not establish full-mine costs.
+With the fix, a fresh 300,000-gene control completed all six stages in 460.732
+seconds (7.7 minutes), producing 600,007 objects. Every stage ran once, and all
+300,000 gene identifiers, coordinates, strands and chromosome links matched the
+input. Its final two checkpoint captures took 27.458 and 27.500 seconds.
+
+The second run was interrupted after an independent query observed **500,001
+committed objects**. The journal correctly retained conversion as the completed
+boundary. Immediate resume refused because ten loader client connections were
+still open. Those connections disappeared after the builder container exited.
+This exposes a Gradle shutdown limitation; it does not justify weakening the
+connection guard.
+
+After confirming that the old writer connections had closed, resume from the same
+checkpoint **passed in 374.584 seconds** (6.2 minutes). This duration excludes the
+failed attempt and the intervening investigation. Model creation, profile creation
+and conversion each ran once; only loading ran twice. Postprocessing and final
+validation each ran once. All 600,007 objects matched the control's biological
+row checksums, IDs, relationships, schema, table counts and sequences. The
+independent input check also matched all 300,000 gene/location pairs. Final
+checkpoint captures took 42.237 and 42.322 seconds.
+
+This establishes recovery after the old writers have stopped, not successful
+immediate automatic resume. These synthetic measurements do not establish
+full-mine costs. The persisted evidence is under
+`/home/ec2-user/intermine-recovery-20261203` on AllianceMineDev:
+`run-batch300k-v2-control.result.json`,
+`run-batch300k-v2-recovered.fault.json`, and
+`run-batch300k-v2-recovered.result.json`. The separate
+`run-batch300k-v2-recovered.resume-after-stop.log` preserves the successful retry.
 
 The reproducible harness is
 [`tests/gradle-pilot/exercise.py`](../config/build-runner/tests/gradle-pilot/exercise.py).
@@ -94,8 +122,11 @@ a control. It also validates the generated gene identifiers and coordinates.
 
 ## Remaining scope
 
-Search indexing, deployment, WAL checkpoints, cross-host recovery and recovery
+Gradle interruption cleanup needs a dedicated regression and fix before immediate
+automatic resume can be considered validated. Search indexing, deployment, WAL
+checkpoints, cross-host recovery and recovery
 after code/input changes remain separate work. Status reporting still lacks
 checkpoint age, size, object counts and the failed command; historical attempt
-rows may say `running` after a global failure. Production adoption requires real
-ingestion recovery evidence and representative checkpoint measurements.
+rows may say `running` after a global failure. Production adoption still requires
+resolved Gradle shutdown behavior and representative full-mine checkpoint
+measurements.

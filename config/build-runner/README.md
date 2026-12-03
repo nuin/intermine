@@ -23,11 +23,18 @@ python3 config/build-runner/mine-build.py unpin --checkpoint CHECKPOINT /build/r
 
 `start` requires a new run directory. `pause` finishes and checkpoints the current
 stage before stopping. SIGTERM interrupts the current stage and stops its process
-group. After SIGKILL, a surviving child retains the lock; recovery also checks
-recorded process groups and database connections. Stop the old build's writers
+group. Inherited locks, recorded process groups and database connections guard
+recovery after a crash. Stop the old build's writers
 before resuming. The runner never kills unrelated database sessions.
 Autovacuum workers may continue during logical checkpoints; client connections,
 parallel workers and replication workers still block checkpointing and recovery.
+
+The real Gradle pilot exposed a shutdown limitation: after SIGTERM, ten loader
+connections were still open when immediate resume was attempted. Recovery refused
+to proceed. They closed when the dedicated builder container exited. Until this
+shutdown path is hardened, stop that run's builder container before resuming;
+retain PostgreSQL and the persistent run directory. Do not bypass the connection
+guard or stop containers belonging to other builds.
 
 `status` and `preview` read the journal without modifying it. `resume` validates
 the plan and input fingerprints, verifies the selected archives and completed
