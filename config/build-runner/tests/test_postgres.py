@@ -1,8 +1,10 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -106,6 +108,78 @@ class PostgresTests(unittest.TestCase):
         self.assertEqual(
             self.database.sql("SELECT count(*) FROM genes", self.mapping["mine"]), "2"
         )
+
+    def wait_for_backend(self, condition, present=True):
+        query = (
+            "SELECT count(*) FROM pg_stat_activity WHERE datname="
+            + literal(self.mapping["mine"])
+            + " AND "
+            + condition
+        )
+        deadline = time.monotonic() + 20
+        while (self.database.sql(query) != "0") != present:
+            if time.monotonic() >= deadline:
+                self.fail("Expected PostgreSQL backend did not appear: " + condition)
+            time.sleep(0.1)
+
+    def test_autovacuum_does_not_block_a_logical_checkpoint(self):
+        self.plan.value["storage"]["budget_bytes"] = 512 * 1024**2
+        mine = self.mapping["mine"]
+        self.database.sql(
+            "CREATE TABLE vacuum_probe WITH (autovacuum_vacuum_threshold=0, "
+            "autovacuum_vacuum_scale_factor=0, autovacuum_vacuum_insert_threshold=-1, "
+            "autovacuum_vacuum_cost_delay=20, autovacuum_vacuum_cost_limit=1) "
+            "AS SELECT i, repeat(md5(i::text),32) AS value FROM generate_series(1,40000) i; "
+            "DELETE FROM vacuum_probe WHERE i>1",
+            mine,
+        )
+        try:
+            self.wait_for_backend("backend_type='autovacuum worker'")
+            key, checksum = self.capture(-1)
+            manifest = self.checkpoints.verify(key, checksum)
+            self.assertEqual(
+                manifest["databases"]["mine"]["contents"]["rows"][
+                    "public.vacuum_probe"
+                ],
+                1,
+            )
+            self.database.drop(mine, self.journal.snapshot()["run_id"])
+            self.assertFalse(self.database.exists(mine))
+        finally:
+            self.database.sql(
+                "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE backend_type='autovacuum worker' AND datname="
+                + literal(mine)
+            )
+            self.wait_for_backend("backend_type='autovacuum worker'", present=False)
+
+    def test_client_connection_still_blocks_checkpoint(self):
+        environment = {
+            **os.environ,
+            "PGHOST": self.database.config["host"],
+            "PGPORT": str(self.database.config["port"]),
+            "PGUSER": self.database.config["user"],
+            "PGAPPNAME": "checkpoint-blocker",
+        }
+        with subprocess.Popen(
+            ["psql", "-X", "-d", self.mapping["mine"], "-c", "SELECT pg_sleep(30)"],
+            env=environment,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        ) as client:
+            try:
+                self.wait_for_backend("application_name='checkpoint-blocker'")
+                with self.assertRaisesRegex(RuntimeError, "connections"):
+                    self.checkpoints.capture(-1, self.mapping)
+            finally:
+                self.database.sql(
+                    "SELECT pg_cancel_backend(pid) FROM pg_stat_activity WHERE application_name='checkpoint-blocker' AND datname="
+                    + literal(self.mapping["mine"])
+                )
+                client.terminate()
+                client.wait(timeout=5)
+                self.wait_for_backend(
+                    "application_name='checkpoint-blocker'", present=False
+                )
 
     def test_cleanup_tolerates_crashes_before_mkdir_and_after_rmtree(self):
         self.journal.generation("not-created", {"mine": "mb_missing_fixture"})

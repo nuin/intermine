@@ -47,10 +47,14 @@ Completed conversion output can therefore be reused after a load failure.
 The prototype includes bounded checkpoint retention, pins, input/artifact
 fingerprints and guards against concurrent writers. Fault-injection tests have
 covered partial commits, interrupted capture/restore and database restart, with
-recovered fixture rows, relationships, sequences and large objects checked.
-**Real Gradle validation is still in progress:** the pilot exposed a temporary-file
-monitoring race that is being corrected. A load above the 500,000-object batch-commit
-boundary and realistic checkpoint overhead still need validation.
+recovered fixture rows, relationships, sequences and large objects checked. All
+47 disposable PostgreSQL tests pass. Real Java 21 GFF retrieval, loading and
+postprocessing also passed with 50,000 genes and 100,007 objects; an independent
+check matched their identifiers, coordinates and chromosome links to the input.
+The larger pilot loaded 600,007 objects, then exposed a checkpoint guard that
+mistook autovacuum for a build connection. A regression reproduces that failure
+and passes with the fix. The interrupted-build comparison needs rerunning;
+representative full-mine checkpoint overhead remains unmeasured.
 
 This first version retries a whole stage. Recovery after code changes,
 exact-record continuation and a WAL-based checkpoint backend are later work.
@@ -68,7 +72,7 @@ It does not replace the existing builder or change production databases.
 - The isolated EC2 build started after FlyMine. Converter compilation completed,
   but model creation stopped because a relative SO file path was resolved from
   the Gradle daemon directory. The new adapter resolves those paths against the
-  project; end-to-end validation is pending. Its separate synthetic GFF pilot
+  project; the separate synthetic GFF pilot now completes all ingestion stages. It
   uses cached Java 21 artifacts and private PostgreSQL storage, with no live
   source connection. The full YeastMine ingestion result is still outstanding.
 - Core, biological-module, client, migration and paired browser checks have passed

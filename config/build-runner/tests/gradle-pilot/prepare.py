@@ -12,10 +12,7 @@ from minebuild.files import atomic_write, encoded
 from minebuild.gradle import gradle_plan
 
 
-def prepare(count, label):
-    root = Path("/pilot")
-    inputs = root / "inputs"
-    inputs.mkdir(exist_ok=True)
+def copy_toolchains(inputs):
     toolchains = [
         ("jdk", Path(os.environ["JAVA_HOME"])),
         ("gradle", Path(shutil.which("gradle")).resolve().parent.parent),
@@ -25,6 +22,13 @@ def prepare(count, label):
     for name, source in toolchains:
         if not (inputs / name).exists():
             shutil.copytree(source, inputs / name, symlinks=False)
+
+
+def prepare(count, label, cache_name="cache"):
+    root = Path("/pilot")
+    inputs = root / "inputs"
+    inputs.mkdir(exist_ok=True)
+    copy_toolchains(inputs)
     fixture = inputs / label
     fixture.mkdir()
     mine = fixture / "mine"
@@ -43,6 +47,8 @@ def prepare(count, label):
     shutil.copyfile("/seed/dbmodel/build.gradle", mine / "dbmodel/build.gradle")
     (mine / "gradle.properties").write_text(
         "org.gradle.jvmargs=-Xmx4g --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED\n"
+        f"systemProp.log4j.configuration={(mine / 'dbmodel/resources/log4j.properties').as_uri()}\n"
+        "systemProp.log4j.ignoreTCL=true\n"
     )
     data = fixture / "data"
     data.mkdir()
@@ -76,7 +82,7 @@ def prepare(count, label):
             "gradle": str(inputs / "gradle/bin/gradle"),
             "java_home": str(inputs / "jdk"),
             "repository": str(inputs / "maven"),
-            "cache": str(inputs / "cache"),
+            "cache": str(inputs / cache_name),
         },
         "sources": {"gff": {"kind": "items", "live": False, "postprocess": False}},
         "postprocesses": {"create-references": "database"},
@@ -104,4 +110,6 @@ def prepare(count, label):
 
 
 if __name__ == "__main__":
-    prepare(int(sys.argv[1]), sys.argv[2])
+    prepare(
+        int(sys.argv[1]), sys.argv[2], sys.argv[3] if len(sys.argv) > 3 else "cache"
+    )

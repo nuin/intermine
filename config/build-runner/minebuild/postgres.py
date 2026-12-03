@@ -100,13 +100,16 @@ class Postgres:
     def quiescent(self, mapping):
         names = ",".join(literal(value) for value in mapping.values())
         active = self.sql(
-            "SELECT count(*) FROM pg_stat_activity WHERE datname IN ("
+            "SELECT backend_type || ': ' || count(*) FROM pg_stat_activity WHERE datname IN ("
             + names
-            + ") AND pid <> pg_backend_pid()"
+            + ") AND pid <> pg_backend_pid() AND backend_type <> 'autovacuum worker' "
+            "GROUP BY backend_type ORDER BY backend_type"
         )
-        if active != "0":
+        if active:
             raise RuntimeError(
-                "Build databases still have connections; stop their writers before recovery"
+                "Build databases still have connections ("
+                + active.replace("\n", ", ")
+                + "); stop their writers before recovery"
             )
 
     def drop(self, database, run_id):

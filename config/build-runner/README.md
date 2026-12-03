@@ -26,6 +26,8 @@ stage before stopping. SIGTERM interrupts the current stage and stops its proces
 group. After SIGKILL, a surviving child retains the lock; recovery also checks
 recorded process groups and database connections. Stop the old build's writers
 before resuming. The runner never kills unrelated database sessions.
+Autovacuum workers may continue during logical checkpoints; client connections,
+parallel workers and replication workers still block checkpointing and recovery.
 
 `status` and `preview` read the journal without modifying it. `resume` validates
 the plan and input fingerprints, verifies the selected archives and completed
@@ -150,3 +152,14 @@ and exercise locks, corrupt backups, live refresh, storage limits and ownership.
 check. The separate EC2 Gradle pilot is under `tests/gradle-pilot/` and never reads
 SGD or production RDS. Small fixture results do not establish full-mine overhead
 or production readiness.
+
+The pilot generator accepts a gene count, a new fixture label, and an optional
+immutable cache directory name under `/pilot/inputs`. The cache must contain the
+complete postprocessor dependency graph as well as converter dependencies.
+`exercise.py control PLAN RUN` runs an uninterrupted build;
+`exercise.py interrupt PLAN RUN` interrupts after a committed partial batch of
+at least 500,000 objects, resumes, and checks that completed stages were reused.
+`exercise.py compare CONTROL.result.json RECOVERED.result.json` compares the final
+data and schema. Use the same generated plan for both runs. See the
+[validation record](../../docs/resumable-build-validation-2026-12-03.md) for measured
+results and remaining gates.
