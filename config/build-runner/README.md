@@ -45,6 +45,10 @@ cluster and role; cluster identification currently requires permission to read
 `pg_control_system()`. The runner creates randomly named databases and records
 their ownership in both the journal and database comments. It refuses to delete
 a database with a different ownership marker.
+If a crash leaves a database without a matching marker, cleanup quarantines its
+name in the journal and leaves the database intact. `status` lists these names and
+reasons. Their sizes still count against the budget; resolve ownership manually
+before removing them. Quarantine is not permission to delete an unknown database.
 
 Mount the database filesystem at the same path returned by PostgreSQL's
 `SHOW data_directory` in the runner container, read-only, so it can monitor free
@@ -59,12 +63,16 @@ checkpoint/recovery copies. The latest two complete checkpoints are retained;
 pinned checkpoints also count against the budget. No last usable checkpoint is
 deleted to make room for a stage. You can increase storage limits in the saved
 `plan.json` without changing its semantic fingerprint.
+After checking that prior writers have stopped, recovery removes abandoned,
+unjournaled checkpoint captures before enforcing the restore storage budget.
 
 Input directories must be immutable and separate from run output. Symlinks and
 noncanonical paths are refused. Materialize toolchain/cache snapshots with links
 resolved before generating a Gradle plan. Inputs, manifests, archive checksums,
 schemas, table counts, sequence values and large-object contents are checked.
 Archive validation is not a substitute for periodic restore testing.
+Completed output hashes are inherited unchanged and checked before each stage
+and checkpoint. If a later stage alters earlier output, it cannot complete.
 
 Run directories contain private logs and generated credentials and are created
 with owner-only permissions. Supply PostgreSQL credentials through `PGPASSFILE`

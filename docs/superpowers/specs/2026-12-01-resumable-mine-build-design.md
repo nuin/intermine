@@ -1,6 +1,6 @@
 # Resumable InterMine builds
 
-Status: proposed design for approval, 1 December 2026.
+Status: approved 2 December 2026; implementation and isolated validation underway.
 
 The user wants an interrupted or failed mine build to recover without repeating
 all completed work. The first version should recover at conversion, integration
@@ -256,4 +256,6 @@ handles interrupted live SGD conversion, and how retained checkpoints limit
 recovery after fixes. The proposed engineering decisions above make limited,
 explicit live-source refresh part of the first increment and add checkpoint
 pinning with a bounded storage budget. Arbitrary old rewinds are not promised.
-These choices are proposals for user approval; no implementation has started.
+The user approved implementation on 2 December 2026. The experimental runner and
+Gradle adapter are under `config/build-runner/`; production adoption remains
+separate from the current isolated validation.

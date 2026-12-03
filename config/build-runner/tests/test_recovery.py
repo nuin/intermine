@@ -164,6 +164,50 @@ class RecoveryTests(unittest.TestCase):
         self.assert_data()
         self.assertNotEqual((self.root / "current").readlink(), current)
 
+    def test_interrupted_final_restore_must_finish_before_reporting_success(self):
+        self.call("start")
+        checkpoint = self.snapshot()["checkpoint"]
+        mapping = json.loads((self.root / "current/databases.json").read_text())
+        self.database.sql("DELETE FROM genes", mapping["mine"])
+        self.call(
+            "resume", "--checkpoint", checkpoint, fault="during-restore", success=False
+        )
+        self.call("resume")
+        self.assert_data()
+        self.assertEqual(self.snapshot()["state"], "finished")
+
+    def test_crash_after_final_commit_still_finalizes_and_prunes(self):
+        self.call("start", fault="after-final-commit", success=False)
+        self.call("resume")
+        self.assertEqual(self.snapshot()["state"], "finished")
+        with Journal(self.root / "journal.sqlite") as journal:
+            self.assertEqual(len(journal.checkpoints()), 2)
+        self.assert_data()
+
+    def test_later_stage_cannot_bless_changed_completed_output(self):
+        self.value["stages"][1]["validators"] = [
+            [sys.executable, str(SUITE / "tests/fixture_stage.py"), "mutate-conversion"]
+        ]
+        result = self.call("start", success=False)
+        self.assertIn("output", result.stderr)
+        self.assertEqual(self.snapshot()["completed"], 0)
+
+    def test_abandoned_capture_is_reclaimed_before_restore_capacity_check(self):
+        self.interrupt_load()
+        checkpoint = self.snapshot()["checkpoint"]
+        orphan = self.root / "checkpoints" / (".capture-c" + "1" * 32)
+        orphan.mkdir()
+        with (orphan / "mine.dump").open("wb") as stream:
+            stream.truncate(self.value["storage"]["budget_bytes"])
+        unrelated = self.root / "checkpoints" / "customer-notes"
+        unrelated.mkdir()
+        self.call("pin", "--checkpoint", checkpoint)
+        self.call("resume")
+        self.assertFalse(orphan.exists())
+        self.assertTrue(unrelated.exists())
+        self.assertTrue((self.root / "checkpoints" / checkpoint).exists())
+        self.assert_data()
+
     def test_validator_failure_cannot_complete_stage(self):
         self.value["stages"][0]["validators"] = [
             [sys.executable, str(SUITE / "tests/fixture_stage.py"), "bad-validator"]

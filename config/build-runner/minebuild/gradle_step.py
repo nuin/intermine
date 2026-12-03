@@ -61,6 +61,7 @@ def execute(project, policy, arguments, directory):
             "--no-build-cache",
             "--max-workers=2",
             "--console=plain",
+            "--stacktrace",
             "-DimVersion=" + policy["version"],
             "-DbioVersion=" + policy["version"],
             "-p",

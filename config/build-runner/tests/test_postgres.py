@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import sys
 import tempfile
 import unittest
@@ -11,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from minebuild.checkpoints import Checkpoints
 from minebuild.journal import Journal
 from minebuild.plan import Plan
-from minebuild.postgres import Postgres
+from minebuild.postgres import Postgres, identifier, literal
 from test_contract import example_plan
 
 
@@ -104,6 +105,57 @@ class PostgresTests(unittest.TestCase):
             self.database.drop(self.mapping["mine"], "someone-else")
         self.assertEqual(
             self.database.sql("SELECT count(*) FROM genes", self.mapping["mine"]), "2"
+        )
+
+    def test_cleanup_tolerates_crashes_before_mkdir_and_after_rmtree(self):
+        self.journal.generation("not-created", {"mine": "mb_missing_fixture"})
+        abandoned = self.checkpoints.create_generation()
+        key = next(
+            key for key, mapping in self.journal.generations() if mapping == abandoned
+        )
+        shutil.rmtree(self.root / "generations" / key)
+        self.checkpoints.cleanup_generations(self.mapping)
+        self.assertEqual(
+            [mapping for _, mapping in self.journal.generations()], [self.mapping]
+        )
+
+    def test_create_before_ownership_comment_is_quarantined_and_budgeted(self):
+        sql = self.database.sql
+        created = []
+
+        def interrupted_sql(query, database="postgres"):
+            if query.startswith("COMMENT ON DATABASE"):
+                raise InterruptedError("create succeeded before ownership marker")
+            result = sql(query, database)
+            if query.startswith("CREATE DATABASE"):
+                created.append(query.removeprefix("CREATE DATABASE ").strip('"'))
+            return result
+
+        with (
+            patch.object(self.database, "sql", side_effect=interrupted_sql),
+            self.assertRaises(InterruptedError),
+        ):
+            self.checkpoints.create_generation()
+        self.addCleanup(lambda: sql("DROP DATABASE " + identifier(created[0])))
+        self.checkpoints.cleanup_generations(self.mapping)
+        self.assertTrue(self.database.exists(created[0]))
+        self.assertIn(created[0], self.journal.quarantines())
+        self.assertEqual(
+            sql(
+                "SELECT coalesce(shobj_description(oid,'pg_database'),'unmarked') FROM pg_database WHERE datname="
+                + literal(created[0])
+            ),
+            "unmarked",
+        )
+        self.checkpoints.capacity(self.mapping, 0)
+        self.assertEqual(
+            self.checkpoints.storage.database_bytes,
+            self.database.size({**self.mapping, "quarantined": created[0]}),
+        )
+        checkpoint, checksum = self.capture(-1)
+        restored = self.checkpoints.restore(checkpoint, checksum)
+        self.assertEqual(
+            self.database.sql("SELECT count(*) FROM genes", restored["mine"]), "2"
         )
 
     def test_low_budget_keeps_previous_checkpoint(self):

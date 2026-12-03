@@ -82,6 +82,21 @@ class GradleTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "reserved"):
             gradle_plan(self.project, self.policy)
 
+    def test_external_symlink_into_inputs_is_not_an_immutable_location(self):
+        with tempfile.TemporaryDirectory() as external:
+            source = self.root / "data.tsv"
+            source.write_text("fixture")
+            link = Path(external).resolve() / "linked.tsv"
+            link.symlink_to(source)
+            self.project.write_text(
+                '<project type="bio"><sources><source name="a" type="example">'
+                f'<property name="src.data.file" location="{link}"/>'
+                "</source></sources></project>"
+            )
+            self.policy["sources"] = {"a": self.policy["sources"]["a"]}
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                gradle_plan(self.project, self.policy)
+
     def test_property_key_cannot_inject_another_connection_setting(self):
         self.policy["properties"][
             "project.title\ndb.production.datasource.serverName"

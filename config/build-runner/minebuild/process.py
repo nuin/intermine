@@ -30,13 +30,20 @@ def assert_stopped(root):
 
 
 def terminate(process):
-    if process_group_exists(process.pid):
-        os.killpg(process.pid, signal.SIGTERM)
+    for action in (signal.SIGTERM, signal.SIGKILL):
         try:
-            process.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-    process.wait()
+            os.killpg(process.pid, action)
+        except ProcessLookupError:
+            process.wait()
+            return
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            process.poll()
+            if not process_group_exists(process.pid):
+                process.wait()
+                return
+            time.sleep(0.05)
+    raise RuntimeError("Build process group did not stop: " + str(process.pid))
 
 
 @contextmanager

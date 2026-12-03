@@ -126,6 +126,13 @@ class Journal:
         with self.connection:
             self.connection.execute("DELETE FROM generations WHERE name=?", (key,))
 
+    def quarantine(self, database, reason):
+        with self.connection:
+            self._update(quarantines={**self.quarantines(), database: reason})
+
+    def quarantines(self):
+        return self.snapshot().get("quarantines", {})
+
     def rewind(self, checkpoint):
         row = self.connection.execute(
             "SELECT stage, hash FROM checkpoints WHERE name=?", (checkpoint,)

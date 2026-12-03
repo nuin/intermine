@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 import time
 import uuid
@@ -15,6 +16,7 @@ from .files import (
 )
 from .gradle import mine_properties
 from .plan import name
+from .postgres import OwnershipError
 from .properties import encode_properties
 from .storage import Storage
 
@@ -45,9 +47,10 @@ class Checkpoints:
         return self.journal.snapshot()["run_id"]
 
     def capacity(self, mapping, copies=2):
-        existing = sum(
-            self.database.size(value) for _, value in self.journal.generations()
-        )
+        databases = set(self.journal.quarantines())
+        for _, value in self.journal.generations():
+            databases.update(value.values())
+        existing = self.database.size({value: value for value in databases})
         self.storage.check(existing, self.database.size(mapping) * copies)
 
     def create_generation(self):
@@ -92,9 +95,12 @@ class Checkpoints:
             "fingerprint": self.journal.snapshot()["fingerprint"],
             "databases": {},
         }
-        output_roots = self.outputs(stage)
-        manifest["output_roots"] = output_roots
-        manifest["outputs"] = sync_inventory(output_roots)
+        manifest.update(self.completed_outputs())
+        snapshot = self.journal.snapshot()
+        if snapshot.get("attempt") and snapshot.get("stage") == stage:
+            output = str(self.root / "attempts" / snapshot["attempt"] / "output")
+            manifest["output_roots"].append(output)
+            manifest["outputs"].update(sync_inventory([output]))
         for alias, database in mapping.items():
             self.database.assert_owned(database, self.run_id)
             path = temporary / (alias + ".dump")
@@ -106,6 +112,7 @@ class Checkpoints:
                 "contents": contents,
             }
         manifest["capture_seconds"] = time.monotonic() - started
+        self.verify_outputs(manifest)
         atomic_write(temporary / "manifest.json", encoded(manifest))
         checksum = digest(temporary / "manifest.json")
         self.database.quiescent(mapping)
@@ -113,15 +120,15 @@ class Checkpoints:
         fsync_directory(self.directory)
         return key, checksum
 
-    def outputs(self, boundary):
-        selected = {}
-        current = self.journal.snapshot().get("attempt")
-        for key, stage, state, _ in self.journal.attempts():
-            if stage <= boundary and (state == "complete" or key == current):
-                selected[stage] = str(self.root / "attempts" / key / "output")
-        return list(selected.values())
+    def completed_outputs(self):
+        snapshot = self.journal.snapshot()
+        if snapshot["checkpoint"] is None:
+            return {"output_roots": [], "outputs": {}}
+        manifest = self.read_manifest(snapshot["checkpoint"], snapshot["manifest_hash"])
+        self.verify_outputs(manifest)
+        return {key: manifest[key] for key in ("output_roots", "outputs")}
 
-    def verify(self, key, checksum):
+    def read_manifest(self, key, checksum):
         directory = self.directory / name(key)
         if digest(directory / "manifest.json") != checksum:
             raise ValueError("Checkpoint manifest checksum mismatch")
@@ -133,11 +140,20 @@ class Checkpoints:
             raise ValueError("Checkpoint belongs to another run or input version")
         if set(manifest["databases"]) != set(self.plan.value["databases"]):
             raise ValueError("Checkpoint database set mismatch")
+        return manifest
+
+    @staticmethod
+    def verify_outputs(manifest):
         try:
             if inventory(manifest["output_roots"]) != manifest["outputs"]:
                 raise ValueError("Completed output files changed")
         except (OSError, ValueError) as error:
             raise ValueError("Completed stage output is missing or changed") from error
+
+    def verify(self, key, checksum):
+        directory = self.directory / name(key)
+        manifest = self.read_manifest(key, checksum)
+        self.verify_outputs(manifest)
         for alias, entry in manifest["databases"].items():
             if (
                 entry["archive"] != alias + ".dump"
@@ -188,10 +204,13 @@ class Checkpoints:
             if key not in protected and not pinned:
                 self.journal.forget_checkpoint(key)
                 shutil.rmtree(self.directory / name(key))
+        self.discard_orphans()
+
+    def discard_orphans(self):
         registered = {row[0] for row in self.journal.checkpoints()}
         for path in self.directory.iterdir():
-            if path.name not in registered and (
-                path.name.startswith(".capture-c") or path.name.startswith("c")
+            if path.name not in registered and re.fullmatch(
+                r"(?:\.capture-)?c[0-9a-f]{32}", path.name
             ):
                 shutil.rmtree(path)
         fsync_directory(self.directory)
@@ -200,6 +219,12 @@ class Checkpoints:
         for key, mapping in self.journal.generations():
             if mapping != keep:
                 for database in mapping.values():
-                    self.database.drop(database, self.run_id)
-                shutil.rmtree(self.root / "generations" / name(key))
+                    try:
+                        self.database.drop(database, self.run_id)
+                    except OwnershipError as error:
+                        self.journal.quarantine(database, str(error))
+                directory = self.root / "generations" / name(key)
+                if directory.exists():
+                    shutil.rmtree(directory)
+                fsync_directory(directory.parent)
                 self.journal.forget_generation(key)

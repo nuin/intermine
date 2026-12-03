@@ -8,6 +8,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from minebuild.checkpoints import Checkpoints
 from minebuild.cli import main
+from minebuild.journal import Journal
 from minebuild.postgres import Postgres
 
 
@@ -43,5 +44,14 @@ elif mode == "during-restore":
         crash()
 
     Postgres.restore = fault_restore
+elif mode == "after-final-commit":
+    complete = Journal.complete
+
+    def fault_complete(self, stage, checkpoint, checksum):
+        complete(self, stage, checkpoint, checksum)
+        if stage == 2:
+            crash()
+
+    Journal.complete = fault_complete
 
 raise SystemExit(main())

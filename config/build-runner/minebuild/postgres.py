@@ -13,6 +13,10 @@ def literal(value):
     return "'" + value.replace("'", "''") + "'"
 
 
+class OwnershipError(ValueError):
+    pass
+
+
 class Postgres:
     def __init__(self, config):
         self.config = config
@@ -91,7 +95,7 @@ class Postgres:
             + literal(database)
         )
         if owner != "mine-build:" + run_id:
-            raise ValueError("Database ownership mismatch: " + database)
+            raise OwnershipError("Database ownership mismatch: " + database)
 
     def quiescent(self, mapping):
         names = ",".join(literal(value) for value in mapping.values())
@@ -112,6 +116,8 @@ class Postgres:
             self.sql("DROP DATABASE " + identifier(database))
 
     def size(self, mapping):
+        if not mapping:
+            return 0
         names = ",".join(literal(value) for value in mapping.values())
         return int(
             self.sql(

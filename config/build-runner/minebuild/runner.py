@@ -37,7 +37,6 @@ class Runner:
                 self.checkpoints = Checkpoints(
                     self.root, self.plan, journal, self.database
                 )
-                self.database.guard = self.checkpoints.storage.check
                 self.descriptors = descriptors
                 try:
                     yield
@@ -69,6 +68,7 @@ class Runner:
         atomic_write(self.root / "plan.json", encoded(self.plan.value))
         with self.session():
             self.journal.initialize(uuid.uuid4().hex, fingerprint, self.cluster)
+            self.database.guard = self.checkpoints.storage.check
             self.initial_checkpoint()
             self.advance()
 
@@ -106,15 +106,21 @@ class Runner:
                 "next": [stage["name"] for stage in self.plan.stages[completed + 1 :]],
                 "checkpoints": journal.checkpoints(),
                 "attempts": journal.attempts(),
+                "quarantined_databases": journal.quarantines(),
             }
 
     def resume(self, checkpoint=None, refresh=False):
         with self.session():
             self.compatible()
             assert_stopped(self.root)
+            for _, mapping in self.journal.generations():
+                self.database.quiescent(mapping)
+            self.checkpoints.discard_orphans()
+            self.database.guard = self.checkpoints.storage.check
             snapshot = self.journal.snapshot()
             if (
                 snapshot["completed"] == len(self.plan.stages) - 1
+                and snapshot["state"] == "finished"
                 and checkpoint is None
             ):
                 self.checkpoints.verify(
@@ -187,6 +193,7 @@ class Runner:
         self.journal.state("finished")
 
     def stage(self, index):
+        self.checkpoints.completed_outputs()
         stage = self.plan.stages[index]
         key = stage["name"] + "-" + uuid.uuid4().hex
         attempt = self.root / "attempts" / key

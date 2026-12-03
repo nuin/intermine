@@ -30,6 +30,16 @@ def prepare(count, label):
     mine = fixture / "mine"
     (mine / "dbmodel").mkdir(parents=True)
     shutil.copytree("/seed/dbmodel/resources", mine / "dbmodel/resources")
+    (mine / "dbmodel/resources/genomic_priorities.properties").write_text(
+        "Gene = gff\n"
+    )
+    (mine / "dbmodel/resources/log4j.properties").write_text(
+        "log4j.rootLogger=WARN, console\n"
+        "log4j.appender.console=org.apache.log4j.ConsoleAppender\n"
+        "log4j.appender.console.layout=org.apache.log4j.PatternLayout\n"
+        "log4j.appender.console.layout.ConversionPattern=%d{ISO8601} %-5p %c - %m%n\n"
+        "log4j.logger.org.intermine.dataloader.ObjectStoreDataLoader=INFO\n"
+    )
     shutil.copyfile("/seed/dbmodel/build.gradle", mine / "dbmodel/build.gradle")
     (mine / "gradle.properties").write_text(
         "org.gradle.jvmargs=-Xmx4g --add-opens=java.base/java.lang=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED\n"

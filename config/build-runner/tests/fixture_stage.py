@@ -40,6 +40,10 @@ elif action == "post":
     )
 elif action == "bad-validator":
     raise SystemExit(2)
+elif action == "mutate-conversion":
+    next((root / "attempts").glob("convert-*/output/converted.txt")).write_text(
+        "changed"
+    )
 elif action == "pause":
     (root / "pause.request").touch()
 elif action == "kill-parent":

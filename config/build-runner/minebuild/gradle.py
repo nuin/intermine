@@ -53,6 +53,8 @@ def check_locations(document, project, inputs):
             path = Path(location)
             if not path.is_absolute():
                 path = project.parent / path
+            if any(component.is_symlink() for component in (path, *path.parents)):
+                raise ValueError("Source location contains a symlink: " + location)
             path = path.resolve()
             if not any(path == root or root in path.parents for root in roots):
                 raise ValueError(
