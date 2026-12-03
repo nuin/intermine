@@ -4,7 +4,12 @@ from datetime import datetime, timezone
 
 
 class Journal:
-    def __init__(self, path):
+    def __init__(self, path, readonly=False):
+        if readonly:
+            self.connection = sqlite3.connect(
+                path.resolve().as_uri() + "?mode=ro", uri=True, timeout=5
+            )
+            return
         self.connection = sqlite3.connect(path, timeout=5)
         self.connection.execute("PRAGMA synchronous=FULL")
         self.connection.executescript(
@@ -20,13 +25,14 @@ class Journal:
     def __exit__(self, *error):
         self.connection.close()
 
-    def initialize(self, run_id, fingerprint):
+    def initialize(self, run_id, fingerprint, cluster=None):
         record = {
             "run_id": run_id,
             "fingerprint": fingerprint,
             "completed": -1,
             "checkpoint": None,
             "state": "pending",
+            "cluster": cluster,
         }
         with self.connection:
             self.connection.execute(

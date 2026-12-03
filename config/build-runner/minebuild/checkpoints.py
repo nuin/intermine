@@ -3,8 +3,16 @@ import os
 import shutil
 import time
 import uuid
+from pathlib import Path
 
-from .files import atomic_write, digest, encoded, fsync_directory
+from .files import (
+    atomic_write,
+    digest,
+    encoded,
+    fsync_directory,
+    inventory,
+    sync_inventory,
+)
 from .plan import name
 from .storage import Storage
 
@@ -21,6 +29,14 @@ class Checkpoints:
         self.directory.mkdir(exist_ok=True)
         (root / "generations").mkdir(exist_ok=True)
         self.storage = Storage(root, plan.value["storage"])
+        directory = Path(database.sql("SHOW data_directory"))
+        if not directory.is_dir():
+            raise ValueError(
+                "Mount the dedicated PostgreSQL data filesystem at "
+                + str(directory)
+                + " to monitor recovery space"
+            )
+        self.storage.filesystems.append(directory)
 
     @property
     def run_id(self):
@@ -67,6 +83,9 @@ class Checkpoints:
             "fingerprint": self.journal.snapshot()["fingerprint"],
             "databases": {},
         }
+        output_roots = self.outputs(stage)
+        manifest["output_roots"] = output_roots
+        manifest["outputs"] = sync_inventory(output_roots)
         for alias, database in mapping.items():
             self.database.assert_owned(database, self.run_id)
             path = temporary / (alias + ".dump")
@@ -85,6 +104,14 @@ class Checkpoints:
         fsync_directory(self.directory)
         return key, checksum
 
+    def outputs(self, boundary):
+        selected = {}
+        current = self.journal.snapshot().get("attempt")
+        for key, stage, state, _ in self.journal.attempts():
+            if stage <= boundary and (state == "complete" or key == current):
+                selected[stage] = str(self.root / "attempts" / key / "output")
+        return list(selected.values())
+
     def verify(self, key, checksum):
         directory = self.directory / name(key)
         if digest(directory / "manifest.json") != checksum:
@@ -97,6 +124,11 @@ class Checkpoints:
             raise ValueError("Checkpoint belongs to another run or input version")
         if set(manifest["databases"]) != set(self.plan.value["databases"]):
             raise ValueError("Checkpoint database set mismatch")
+        try:
+            if inventory(manifest["output_roots"]) != manifest["outputs"]:
+                raise ValueError("Completed output files changed")
+        except (OSError, ValueError) as error:
+            raise ValueError("Completed stage output is missing or changed") from error
         for alias, entry in manifest["databases"].items():
             if (
                 entry["archive"] != alias + ".dump"
@@ -107,6 +139,23 @@ class Checkpoints:
                 "pg_restore", ["--list", str(directory / entry["archive"])]
             )
         return manifest
+
+    def recovery_checkpoint(self, key, checksum):
+        try:
+            return self.verify(key, checksum)
+        except (ValueError, OSError, RuntimeError) as error:
+            choices = []
+            for candidate, stage, candidate_hash, _ in self.journal.checkpoints():
+                if candidate == key:
+                    continue
+                try:
+                    self.verify(candidate, candidate_hash)
+                    choices.append({"checkpoint": candidate, "stage": stage})
+                except (ValueError, OSError, RuntimeError):
+                    continue
+            raise ValueError(
+                str(error) + "; intact checkpoint choices: " + json.dumps(choices)
+            ) from error
 
     def restore(self, key, checksum):
         manifest = self.verify(key, checksum)

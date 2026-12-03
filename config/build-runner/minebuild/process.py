@@ -1,0 +1,110 @@
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from contextlib import contextmanager
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from .files import atomic_write, encoded
+
+
+def process_group_exists(group):
+    try:
+        os.killpg(group, 0)
+        return True
+    except ProcessLookupError:
+        return False
+
+
+def assert_stopped(root):
+    for path in (root / "attempts").glob("*/process.json"):
+        record = json.loads(path.read_text())
+        if process_group_exists(record["group"]):
+            raise RuntimeError(
+                "Prior build process group is still present: " + str(record["group"])
+            )
+
+
+def terminate(process):
+    if process_group_exists(process.pid):
+        os.killpg(process.pid, signal.SIGTERM)
+        try:
+            process.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+    process.wait()
+
+
+@contextmanager
+def interruptible():
+    def interrupted(signum, frame):
+        raise InterruptedError("Build interrupted by signal " + str(signum))
+
+    previous = signal.signal(signal.SIGTERM, interrupted)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGTERM, previous)
+
+
+@dataclass
+class Execution:
+    directory: Path
+    environment: dict
+    descriptors: tuple
+    guard: Callable[[], None]
+    timeout: int
+
+
+def run_command(command, execution, label):
+    directory = execution.directory
+    reader, writer = os.pipe()
+    process = None
+    try:
+        with (directory / (label + ".log")).open("xb") as log:
+            process = subprocess.Popen(
+                [
+                    sys.executable,
+                    str(Path(__file__).with_name("child.py")),
+                    str(reader),
+                    *command,
+                ],
+                cwd=directory,
+                env=execution.environment,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                start_new_session=True,
+                pass_fds=(*execution.descriptors, reader),
+            )
+            os.close(reader)
+            reader = None
+            atomic_write(directory / "process.json", encoded({"group": process.pid}))
+            os.write(writer, b"1")
+            os.close(writer)
+            writer = None
+            started = time.monotonic()
+            while process.poll() is None:
+                execution.guard()
+                if time.monotonic() - started > execution.timeout:
+                    raise TimeoutError("Stage exceeded timeout; see " + str(directory))
+                time.sleep(0.25)
+            if process_group_exists(process.pid):
+                raise RuntimeError(
+                    "Stage left background processes; recovery requires them to stop"
+                )
+            if process.returncode:
+                raise RuntimeError(
+                    "Stage command failed; see " + str(directory / (label + ".log"))
+                )
+    except BaseException:
+        if process is not None:
+            terminate(process)
+        raise
+    finally:
+        for descriptor in (reader, writer):
+            if descriptor is not None:
+                os.close(descriptor)

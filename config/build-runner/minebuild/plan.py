@@ -62,6 +62,13 @@ class Plan:
             if key in seen:
                 raise ValueError("Duplicate stage: " + key)
             seen.add(key)
+            timeout = stage.get("timeout_seconds", 28800)
+            if (
+                not isinstance(timeout, int)
+                or isinstance(timeout, bool)
+                or timeout <= 0
+            ):
+                raise ValueError("Stage timeout must be a positive integer")
             command(stage["command"])
             for validator in stage.get("validators", []):
                 command(validator)
@@ -78,5 +85,6 @@ class Plan:
                 raise ValueError("Storage limits must be positive integer bytes")
 
     def fingerprint(self):
-        payload = {"plan": self.value, "inputs": inventory(self.value["inputs"])}
+        semantic = {key: value for key, value in self.value.items() if key != "storage"}
+        payload = {"plan": semantic, "inputs": inventory(self.value["inputs"])}
         return hashlib.sha256(encoded(payload)).hexdigest()

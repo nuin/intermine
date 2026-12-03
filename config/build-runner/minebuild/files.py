@@ -42,6 +42,8 @@ def atomic_write(path, data):
 def inventory(paths):
     result = {}
     for root in sorted(map(Path, paths)):
+        if root.resolve() != root.absolute():
+            raise ValueError("Input symlink or noncanonical path: " + str(root))
         if not root.exists():
             raise ValueError("Missing input: " + str(root))
         entries = [root, *sorted(root.rglob("*"))] if root.is_dir() else [root]
@@ -55,3 +57,14 @@ def inventory(paths):
             else:
                 raise ValueError("Input is not a regular file: " + str(path))
     return result
+
+
+def sync_inventory(paths):
+    contents = inventory(paths)
+    for path, checksum in contents.items():
+        if checksum == "directory":
+            fsync_directory(path)
+        else:
+            with Path(path).open("rb") as stream:
+                os.fsync(stream.fileno())
+    return contents

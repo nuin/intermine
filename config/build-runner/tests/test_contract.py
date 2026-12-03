@@ -29,7 +29,7 @@ class ContractTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.root = Path(self.temporary.name)
+        self.root = Path(self.temporary.name).resolve()
         (self.root / "input").mkdir()
         (self.root / "input/genes.tsv").write_text("A\tB\n")
 
@@ -47,10 +47,30 @@ class ContractTests(unittest.TestCase):
         (self.root / "input/more.tsv").write_text("D\tE\n")
         self.assertNotEqual(changed, plan.fingerprint())
 
+    def test_storage_budget_can_be_raised_without_invalidating_data(self):
+        plan = self.plan()
+        original = plan.fingerprint()
+        plan.value["storage"]["budget_bytes"] *= 2
+        self.assertEqual(original, plan.fingerprint())
+
     def test_symlink_inputs_are_rejected(self):
         (self.root / "input/link").symlink_to(self.root / "plan.json")
         with self.assertRaisesRegex(ValueError, "symlink"):
             self.plan().fingerprint()
+
+    def test_symlink_ancestor_cannot_hide_input_changes(self):
+        (self.root / "linked").symlink_to(self.root / "input", target_is_directory=True)
+        value = example_plan(self.root)
+        value["inputs"] = [str(self.root / "linked/genes.tsv")]
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            self.plan(value).fingerprint()
+
+    def test_invalid_stage_timeout_is_rejected(self):
+        for value in (0, -1, "30", float("nan")):
+            plan = example_plan(self.root)
+            plan["stages"][0]["timeout_seconds"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                self.plan(plan)
 
     def test_unsafe_or_duplicate_names_are_rejected(self):
         for name in ["../escape", "convert", "a/b", "a,b", ""]:

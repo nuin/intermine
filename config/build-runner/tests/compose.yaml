@@ -2,6 +2,7 @@ name: intermine-recovery-tests
 services:
   database:
     build: .
+    init: true
     environment:
       POSTGRES_USER: builder
       POSTGRES_HOST_AUTH_METHOD: trust

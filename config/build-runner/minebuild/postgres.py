@@ -17,6 +17,7 @@ class Postgres:
     def __init__(self, config):
         self.config = config
         self.descriptors = ()
+        self.guard = None
 
     def execute(self, program, arguments, input_text=None):
         environment = {
@@ -32,19 +33,35 @@ class Postgres:
         for key in ("PGPASSFILE", "PGPASSWORD"):
             if key in os.environ:
                 environment[key] = os.environ[key]
-        result = subprocess.run(
+        process = subprocess.Popen(
             [program, *arguments],
-            input=input_text,
+            stdin=subprocess.PIPE,
             text=True,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             env=environment,
             pass_fds=self.descriptors,
-            check=False,
         )
-        if result.returncode:
-            raise RuntimeError(program + " failed: " + result.stderr.strip())
-        return result.stdout.strip()
+        try:
+            while True:
+                if self.guard is not None:
+                    self.guard()
+                try:
+                    output, error = process.communicate(input=input_text, timeout=1)
+                    break
+                except subprocess.TimeoutExpired:
+                    input_text = None
+        except BaseException:
+            process.terminate()
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+            raise
+        if process.returncode:
+            raise RuntimeError(program + " failed: " + error.strip())
+        return output.strip()
 
     def sql(self, query, database="postgres"):
         return self.execute(
