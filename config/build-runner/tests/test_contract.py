@@ -116,9 +116,8 @@ class ContractTests(unittest.TestCase):
         path = self.root / "writer.lock"
         with locked([path]) as descriptors:
             self.assertEqual(len(descriptors), 1)
-            with self.assertRaisesRegex(RuntimeError, "locked"):
-                with locked([path]):
-                    self.fail("second writer acquired lock")
+            with self.assertRaisesRegex(RuntimeError, "locked"), locked([path]):
+                self.fail("second writer acquired lock")
         with locked([path]):
             self.assertTrue(path.exists())
 

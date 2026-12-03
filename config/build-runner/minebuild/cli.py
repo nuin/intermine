@@ -4,7 +4,8 @@ import os
 import sys
 from pathlib import Path
 
-from .files import atomic_write
+from .files import atomic_write, encoded
+from .gradle import gradle_plan
 from .journal import Journal
 from .locks import locked
 from .plan import Plan
@@ -17,6 +18,10 @@ def main():
         description="Recoverable builds on dedicated PostgreSQL"
     )
     commands = parser.add_subparsers(dest="command", required=True)
+    adapter = commands.add_parser("plan-gradle")
+    adapter.add_argument("--project", type=Path, required=True)
+    adapter.add_argument("--policy", type=Path, required=True)
+    adapter.add_argument("--output", type=Path, required=True)
     for command in ("start", "status", "preview", "resume", "pause", "pin", "unpin"):
         subparser = commands.add_parser(command)
         subparser.add_argument("run", type=Path)
@@ -28,6 +33,12 @@ def main():
             subparser.add_argument("--refresh", action="store_true")
     args = parser.parse_args()
     try:
+        if args.command == "plan-gradle":
+            if args.output.exists():
+                raise FileExistsError("Plan output already exists")
+            value = gradle_plan(args.project, json.loads(args.policy.read_text()))
+            atomic_write(args.output, encoded(value))
+            return 0
         plan = Plan.load(
             args.plan if args.command == "start" else args.run / "plan.json"
         )

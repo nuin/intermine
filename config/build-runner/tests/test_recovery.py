@@ -67,6 +67,7 @@ class RecoveryTests(unittest.TestCase):
         result = subprocess.run(
             self.arguments(action, *extra, fault=fault),
             capture_output=True,
+            check=False,
             text=True,
             timeout=90,
         )

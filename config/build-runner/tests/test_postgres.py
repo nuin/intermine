@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -130,6 +131,30 @@ class PostgresTests(unittest.TestCase):
         active = json.loads((self.root / "current/databases.json").read_text())
         self.assertEqual(active, self.mapping)
         self.assertTrue((self.root / "current").is_symlink())
+
+    def test_restored_generation_publishes_matching_private_java_properties(self):
+        self.plan.value["gradle_properties"] = {
+            "target": self.plan.value["target"],
+            "databases": ["mine", "items", "profile"],
+            "mine_name": "fixture",
+            "version": "6.0.0-SNAPSHOT",
+            "source_databases": [],
+            "properties": {},
+        }
+        key, checksum = self.capture(-1)
+        with patch.dict(os.environ, {"PGPASSWORD": "test-only"}):
+            restored = self.checkpoints.restore(key, checksum)
+        self.checkpoints.publish(restored)
+        properties = (self.root / "current/mine.properties").read_text()
+        self.assertIn(
+            "db.production.datasource.databaseName=" + restored["mine"] + "\n",
+            properties,
+        )
+        self.assertIn(
+            "db.common-tgt-items.datasource.databaseName=" + restored["items"] + "\n",
+            properties,
+        )
+        self.assertNotIn(self.mapping["mine"], properties)
 
 
 if __name__ == "__main__":

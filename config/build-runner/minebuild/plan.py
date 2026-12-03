@@ -37,6 +37,13 @@ class Plan:
     def validate(self):
         if self.value["version"] != 1:
             raise ValueError("Unsupported plan version")
+        if "gradle_properties" in self.value:
+            from .gradle import validate_policy
+
+            policy = self.value["gradle_properties"]
+            validate_policy(policy)
+            if policy["target"] != self.value["target"]:
+                raise ValueError("Gradle target must match the owned database cluster")
         target = self.value["target"]
         if target["host"] not in ("127.0.0.1", "localhost", "database"):
             raise ValueError("Only a local dedicated build cluster is supported")

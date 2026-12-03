@@ -13,7 +13,9 @@ from .files import (
     inventory,
     sync_inventory,
 )
+from .gradle import mine_properties
 from .plan import name
+from .properties import encode_properties
 from .storage import Storage
 
 
@@ -58,6 +60,13 @@ class Checkpoints:
         directory = self.root / "generations" / key
         directory.mkdir(mode=0o700)
         atomic_write(directory / "databases.json", encoded(mapping))
+        if "gradle_properties" in self.plan.value:
+            atomic_write(
+                directory / "mine.properties",
+                encode_properties(
+                    mine_properties(self.plan.value["gradle_properties"], mapping)
+                ),
+            )
         for database in mapping.values():
             self.database.create(database, self.run_id)
         return mapping

@@ -1,0 +1,45 @@
+name: intermine-recovery-pilot
+services:
+  database:
+    image: postgres:15.17
+    init: true
+    environment:
+      POSTGRES_USER: experiment
+      POSTGRES_PASSWORD: ${PGPASSWORD:?private pilot password required}
+    volumes:
+      - database:/var/lib/postgresql/data
+    networks: [private]
+    mem_limit: 2g
+    cpus: 1
+    healthcheck:
+      test: [CMD, pg_isready, -U, experiment, -d, postgres]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+  builder:
+    image: yeastmine-isolated-java21:91bc36cb2e
+    user: root
+    init: true
+    entrypoint: [python3]
+    working_dir: /pilot
+    environment:
+      PGPASSWORD: ${PGPASSWORD:?private pilot password required}
+      PYTHONDONTWRITEBYTECODE: '1'
+      MINE_BUILD_LOCK_DIR: /pilot/locks
+    volumes:
+      - ./:/pilot
+      - database:/var/lib/postgresql/data:ro
+      - /home/ec2-user/intermine-java21-20261201/maven:/seed/maven:ro
+      - /home/ec2-user/intermine-java21-20261201/gradle-cache:/seed/cache:ro
+      - /home/ec2-user/intermine-java21-20261201/yeastmine/dbmodel:/seed/dbmodel:ro
+    networks: [private]
+    mem_limit: 8g
+    cpus: 3
+    depends_on:
+      database:
+        condition: service_healthy
+networks:
+  private:
+    internal: true
+volumes:
+  database:

@@ -200,6 +200,7 @@ class Runner:
             "MINE_BUILD_DATABASES": json.dumps(mapping),
             "MINE_BUILD_TARGET": json.dumps(self.plan.value["target"]),
             "MINE_BUILD_OUTPUT": str(attempt / "output"),
+            "MINE_BUILD_PROPERTIES": str(self.root / "current/mine.properties"),
         }
         commands = [stage["command"], *stage.get("validators", [])]
         execution = Execution(

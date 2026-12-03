@@ -1,4 +1,5 @@
 import shutil
+import stat
 
 
 class Storage:
@@ -9,11 +10,15 @@ class Storage:
         self.filesystems = [root]
 
     def used(self):
-        return sum(
-            path.stat().st_size
-            for path in self.root.rglob("*")
-            if path.is_file() and not path.is_symlink()
-        )
+        size = 0
+        for path in self.root.rglob("*"):
+            try:
+                metadata = path.lstat()
+            except FileNotFoundError:
+                continue
+            if stat.S_ISREG(metadata.st_mode):
+                size += metadata.st_size
+        return size
 
     def check(self, database_bytes=None, additional_bytes=0):
         if database_bytes is not None:
