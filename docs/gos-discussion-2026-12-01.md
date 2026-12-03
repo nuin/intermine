@@ -1,6 +1,6 @@
 # InterMine development update for Gos
 
-1 December 2026. Work is on `nuin/intermine`, branch
+Updated 3 December 2026. Work is on `nuin/intermine`, branch
 `maintenance/java21-bluegenes`, with paired BlueGenes changes on
 `nuin/bluegenes`, branch `maintenance/java21-intermine6`.
 The aim is to coordinate these changes with your work and contribute them upstream.
@@ -36,6 +36,28 @@ optimized run reproduced all **83,013 relationships** in the restored snapshot.
 These measurements validate the stage locally; a full production-build speedup
 has not been measured. [Results and reproduction](child-feature-performance-2026-12-01.md).
 
+## Recoverable builds: new work
+
+I am implementing an opt-in build runner so an interrupted or failed stage can
+be retried without repeating earlier completed ingestion. It records durable
+stage progress and validates database checkpoints. After partial writes, it
+restores into new private database names before retrying the failed stage.
+Completed conversion output can therefore be reused after a load failure.
+
+The prototype includes bounded checkpoint retention, pins, input/artifact
+fingerprints and guards against concurrent writers. Fault-injection tests have
+covered partial commits, interrupted capture/restore and database restart, with
+recovered fixture rows, relationships, sequences and large objects checked.
+**Real Gradle validation is still in progress:** the pilot exposed a temporary-file
+monitoring race that is being corrected. A load above the 500,000-object batch-commit
+boundary and realistic checkpoint overhead still need validation.
+
+This first version retries a whole stage. Recovery after code changes,
+exact-record continuation and a WAL-based checkpoint backend are later work.
+It does not replace the existing builder or change production databases.
+[Design](superpowers/specs/2026-12-01-resumable-mine-build-design.md) ·
+[Runner and operating limits](../config/build-runner/README.md).
+
 ## Test infrastructure and validation
 
 - A full YeastMine biological snapshot is restored in an isolated Docker test
@@ -43,21 +65,27 @@ has not been measured. [Results and reproduction](child-feature-performance-2026
   local InterMine static assets, API replay and SQL-statistics capture. Using
   PostgreSQL 15 for this workload is separate from the PostgreSQL 18 compatibility
   tests. [Local test environment](local-testmine.md).
-- An isolated EC2 ingestion run is queued after the current FlyMine build. It
-  uses private PostgreSQL/Solr volumes, pinned InterMine artifacts, copied and
-  hashed file inputs, and a checkpoint before child-feature processing. SGD is
-  still a live read-only source. Fresh ingestion validation is pending.
+- The isolated EC2 build started after FlyMine. Converter compilation completed,
+  but model creation stopped because a relative SO file path was resolved from
+  the Gradle daemon directory. The new adapter resolves those paths against the
+  project; end-to-end validation is pending. Its separate synthetic GFF pilot
+  uses cached Java 21 artifacts and private PostgreSQL storage, with no live
+  source connection. The full YeastMine ingestion result is still outstanding.
 - Core, biological-module, client, migration and paired browser checks have passed
   at the revisions documented in the linked validation records. Production has
   not been upgraded by this work.
 
 ## Next work and coordination
 
-1. Validate fresh ingestion, replay the old/new child-feature stage from the same
-   checkpoint, then profile ortholog loading and SGD integration.
-2. Investigate slow first-use queries while checking result fingerprints. No new
-   cache layer or PostgreSQL acceleration extension has been introduced.
-3. Compare our branches with your Gradle, dependency and tool updates; agree which
-   changes belong in 5.2 versus 6.0 and split the non-overlapping work into PRs.
-4. Agree reviewers and share useful fixtures and deployed-service tests, including
-   your mini-HumanMine work, before expanding the legacy-framework removal.
+1. **Branch and release coordination:** compare our Gradle/dependency changes with
+   yours, agree the Java 21 boundary for 6.0, and decide which fixes also belong in
+   5.2. Pick reviewers and split non-overlapping work into small PRs.
+2. **Build recovery:** discuss how the runner should fit alongside `project_build`
+   and its existing dump/restore options. Agree recovery guarantees, test fixtures
+   and acceptable checkpoint time/storage overhead before broader adoption.
+3. **Shared validation:** combine your mini-HumanMine/deployed-service tests with
+   the YeastMine and crash-recovery fixtures. Finish fresh ingestion and compare
+   old/new child-feature processing from the same checkpoint.
+4. **Next performance work:** profile ortholog loading, SGD integration and slow
+   first-use queries while checking result fingerprints. No new query cache or
+   PostgreSQL acceleration extension has been introduced.
