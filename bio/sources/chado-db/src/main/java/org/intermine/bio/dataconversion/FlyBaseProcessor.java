@@ -153,12 +153,6 @@ public class FlyBaseProcessor extends SequenceProcessor
     private static final String ALLELE_TEMP_TABLE_NAME = "intermine_flybase_allele_temp";
     private static final String INSERTION_TEMP_TABLE_NAME = "intermine_flybase_insertion_temp";
 
-    // pattern to match the names of Exelixis insertions
-    //  - matches "f07705" in "PBac{WH}f07705"
-    //  - matches "f07705" in "PBac{WH}tam[f07705]"
-    private static final Pattern PB_INSERTION_PATTERN =
-        Pattern.compile(".*\\{.*\\}(?:.*\\[)?([def]\\d+)(?:\\])?");
-
     private static final Map<String, String> CHROMOSOME_STRUCTURE_VARIATION_SO_MAP
         = new HashMap<String, String>();
     private final Map<String, FeatureData> proteinFeatureDataMap
@@ -663,7 +657,7 @@ public class FlyBaseProcessor extends SequenceProcessor
 
             map.put(new MultiKey("feature", "TransposableElementInsertionSite", FLYBASE_DB_NAME,
                                  "name"),
-                    Arrays.asList(new SetFieldConfigAction("symbol", PB_INSERTION_PATTERN),
+                    Arrays.asList(new SetFieldConfigAction("symbol"),
                                   new SetFieldConfigAction("secondaryIdentifier")));
 
             map.put(new MultiKey("feature", "Gene", FLYBASE_DB_NAME, "uniquename"),
