@@ -1,9 +1,21 @@
 # InterMine development update for Gos
 
-Updated 3 December 2026. Work is on `nuin/intermine`, branch
+Updated 8 December 2026. Work is on `nuin/intermine`, branch
 `maintenance/java21-bluegenes`, with paired BlueGenes changes on
 `nuin/bluegenes`, branch `maintenance/java21-intermine6`.
 The aim is to coordinate these changes with your work and contribute them upstream.
+
+## Security takes priority
+
+The 5.1.1 and 5.0.9 security releases are now public. Our Java 21 branch still
+lacks the XXE hardening and several DWR/tag authorization checks. A local check
+confirmed external-entity expansion using only a temporary test marker. We
+already guard superuser-form mutations, but that is only partial coverage.
+The immediate work is to integrate the official fixes and regression tests,
+preserve our existing admin controls, and verify deployment patch status
+separately. The fork's `6.0.0-SNAPSHOT` label does not imply that it already
+contains the forthcoming official release's fixes.
+[Source review and patch scope](security-review-2026-12-08.md).
 
 ## Code changes
 
@@ -36,7 +48,14 @@ optimized run reproduced all **83,013 relationships** in the restored snapshot.
 These measurements validate the stage locally; a full production-build speedup
 has not been measured. [Results and reproduction](child-feature-performance-2026-12-01.md).
 
-## Recoverable builds: new work
+## Recovery improvements to the existing build workflow
+
+As Sergio clarified, incremental source updates and failure recovery are separate
+topics. `project_build` already provides dump checkpoints and restart options.
+This prototype explores stronger validation and stage tracking around that
+workflow. Avoiding unnecessary restoration after parsing-only failures, and
+resuming compatible work after a code/input correction, remain improvements to
+coordinate; some retrieval paths write into the integrated database directly.
 
 I am implementing an opt-in build runner so an interrupted or failed stage can
 be retried without repeating earlier completed ingestion. It records durable
@@ -85,15 +104,18 @@ It does not replace the existing builder or change production databases.
 
 ## Next work and coordination
 
-1. **Branch and release coordination:** compare our Gradle/dependency changes with
+1. **Security:** integrate the published XML and authorization fixes and their
+   tests, audit trusted-file converter compatibility, and verify deployed artifacts.
+   Record any private patches already applied before deciding on upgrades.
+2. **Branch and release coordination:** compare our Gradle/dependency changes with
    yours, agree the Java 21 boundary for 6.0, and decide which fixes also belong in
    5.2. Pick reviewers and split non-overlapping work into small PRs.
-2. **Build recovery:** discuss how the runner should fit alongside `project_build`
+3. **Build recovery:** discuss how the runner should fit alongside `project_build`
    and its existing dump/restore options. Agree recovery guarantees, test fixtures
    and acceptable checkpoint time/storage overhead before broader adoption.
-3. **Shared validation:** combine your mini-HumanMine/deployed-service tests with
+4. **Shared validation:** combine your mini-HumanMine/deployed-service tests with
    the YeastMine and crash-recovery fixtures. Finish fresh ingestion and compare
    old/new child-feature processing from the same checkpoint.
-4. **Next performance work:** profile ortholog loading, SGD integration and slow
+5. **Next performance work:** profile ortholog loading, SGD integration and slow
    first-use queries while checking result fingerprints. No new query cache or
    PostgreSQL acceleration extension has been introduced.
