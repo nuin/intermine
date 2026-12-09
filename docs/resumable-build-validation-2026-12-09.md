@@ -31,10 +31,10 @@ the SQLite bytes and returns null for previously unrecorded fields.
 
 ## Verification
 
-The full disposable Docker PostgreSQL 15.17 suite passed: **60 tests in 149.387
-seconds**, comprising all 47 baseline tests and 13 added regressions. The five
-macOS process regressions passed in 22.335 seconds. Remote YeastMine guards also
-passed (3 tests). No production database or EC2 build was changed.
+The final disposable Docker PostgreSQL 15.17 suite passed: **66 tests in 184.674
+seconds**, comprising all 47 baseline tests and 19 added regressions. Remote
+YeastMine guards also passed (3 tests). No production database or EC2 build was
+changed.
 
 Additional checks cover the small window immediately after committing an attempt
 row, credentials deliberately emitted into a private failure log, and detached
@@ -44,7 +44,7 @@ fixed it. Credential values are absent from the saved plan, SQLite journal and
 status output. A pre-existing budget test was stabilized to compare the size used
 by the capacity check, rather than a later sample changed by PostgreSQL maintenance.
 
-All 37 Python files in both runners parse with the Python 3.9 grammar and pass
+All 40 Python files in both runners parse with the Python 3.9 grammar and pass
 Ruff 0.17.6 with the `py39` target. Aislop 0.24.1 scores the runner modules and
 touched Python tests at 100, with zero errors, warnings or fixable findings.
 Workflow and Compose YAML parse successfully; YAML is not scored by Aislop.
@@ -53,10 +53,33 @@ The new GitHub Actions job has not yet been run on GitHub.
 A small offline smoke test also used real Gradle 8.14.7 with Java 21 on macOS.
 It observed a single-use daemon in a different process group, interrupted a
 sleeping Gradle task, saw the private-home stop invocation, and found no remaining
-owned processes (5.379 seconds). An earlier smoke exposed a redundant signal to
+owned processes (6.251 seconds after the review fixes). An earlier smoke exposed a redundant signal to
 a process group after its owner had exited; a regression now requires existence
 checks only once owned processes are gone. This smoke does not exercise
 ObjectStoreDataLoader or an EC2 database.
+
+## Final review fixes
+
+The fresh-context review identified additional shutdown and reporting cases.
+Each was reproduced before its fix:
+
+- Environment-clearing commands could survive timeout; the child PID is now
+  reserved with `waitid(WNOWAIT)` through group termination and escalation.
+- A second SIGTERM could interrupt cleanup and leave a writer holding a lock;
+  cleanup now ignores SIGTERM/SIGINT until bounded escalation finishes.
+- Linux checked a PID before signaling its numeric value; it now opens a pidfd,
+  verifies ownership, and signals the descriptor. macOS retains a checked-PID
+  fallback with a narrow, unavoidable check/signal race in this implementation.
+- A completed attempt's old group number could be reused by an unrelated
+  process; verified cleanup is now persisted and retired from future checks.
+- Recursive cache exclusions removed legitimate nested `daemon` dependencies;
+  only the seed home's top-level daemon registry is now excluded.
+- Concurrent status reads could show different checkpoint sets in one response;
+  a real concurrent SQLite writer regression now checks a consistent read snapshot.
+
+The focused Linux shutdown/Gradle/process cases passed (11 tests, 52.488 seconds).
+The new macOS shutdown cases passed (4, with the Linux-only pidfd case skipped;
+33.203 seconds). All fixes are covered by the final 66-test full-suite run.
 
 ## Remaining rollout gate
 

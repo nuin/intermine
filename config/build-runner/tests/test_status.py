@@ -1,10 +1,14 @@
 import json
+import shutil
 import sqlite3
 import sys
 import tempfile
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from minebuild.files import digest
@@ -15,6 +19,39 @@ from test_contract import example_plan
 
 
 class StatusTests(unittest.TestCase):
+    def test_status_uses_one_journal_revision_during_concurrent_commit(self):
+        shutil.copytree(self.manifest.parent, self.root / "checkpoints/c-other")
+        written, committed = Event(), Event()
+
+        def update():
+            with sqlite3.connect(self.path, timeout=5) as connection:
+                connection.execute(
+                    "INSERT INTO checkpoints VALUES ('c-other',0,?,0)",
+                    (digest(self.manifest),),
+                )
+                written.set()
+            committed.set()
+
+        checkpoints = Journal.checkpoints
+        pending = []
+        with ThreadPoolExecutor(max_workers=1) as executor:
+
+            def interleaved(journal):
+                records = checkpoints(journal)
+                if not pending:
+                    pending.append(executor.submit(update))
+                    self.assertTrue(written.wait(5))
+                    committed.wait(0.2)
+                return records
+
+            with patch.object(Journal, "checkpoints", interleaved):
+                status = self.runner.status()
+            pending[0].result(timeout=5)
+        self.assertEqual(
+            [row[0] for row in status["checkpoints"]],
+            [row["name"] for row in status["checkpoint_details"]],
+        )
+
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)

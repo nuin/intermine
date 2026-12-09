@@ -11,7 +11,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .files import atomic_write, encoded
-from .ownership import TOKEN_VARIABLE, owned_processes, signal_owned
+from .ownership import TOKEN_VARIABLE, owned_processes, signal_owned, signal_processes
+from .process_scope import cleanup_signals, group_alive, leader_finished
 
 
 def process_group_exists(group):
@@ -25,22 +26,34 @@ def process_group_exists(group):
 def assert_stopped(root):
     for path in (root / "attempts").glob("*/process.json"):
         record = json.loads(path.read_text())
+        if record.get("stopped") is True:
+            continue
         if record.get("token"):
             stop_owned(record["token"])
         if process_group_exists(record["group"]):
             raise RuntimeError(
                 "Prior build process group is still present: " + str(record["group"])
             )
+        atomic_write(path, encoded({**record, "stopped": True}))
 
 
 def stop_owned(token, process=None):
+    with cleanup_signals():
+        drain(token, process)
+
+
+def drain(token, process):
+    group = process.pid if process is not None and process.returncode is None else None
     for action, grace in ((signal.SIGTERM, 15), (signal.SIGKILL, 5)):
-        signal_owned(token, action)
+        processes = owned_processes(token)
+        if group is not None:
+            os.killpg(group, action)
+        signal_processes(token, processes, action, exclude_group=group)
         deadline = time.monotonic() + grace
         while time.monotonic() < deadline:
-            if process is not None:
-                process.poll()
-            if not owned_processes(token):
+            if not owned_processes(token) and (group is None or not group_alive(group)):
+                if group is not None:
+                    process.wait()
                 return
             if action == signal.SIGKILL:
                 signal_owned(token, action)
@@ -50,13 +63,6 @@ def stop_owned(token, process=None):
 
 def terminate(process, token):
     stop_owned(token, process)
-    deadline = time.monotonic() + 5
-    while process_group_exists(process.pid):
-        process.poll()
-        if time.monotonic() >= deadline:
-            raise RuntimeError("Build process group did not stop: " + str(process.pid))
-        time.sleep(0.05)
-    process.wait()
 
 
 @contextmanager
@@ -111,22 +117,30 @@ def run_command(command, execution, label):
             os.close(writer)
             writer = None
             started = time.monotonic()
-            while process.poll() is None:
+            while not leader_finished(process):
                 execution.guard()
                 if time.monotonic() - started > execution.timeout:
                     raise TimeoutError("Stage exceeded timeout; see " + str(directory))
                 time.sleep(0.25)
-            if process_group_exists(process.pid) or owned_processes(token):
+            if group_alive(process.pid) or owned_processes(token):
                 raise RuntimeError(
                     "Stage left background processes; recovery requires them to stop"
                 )
-            if process.returncode:
+            if process.wait():
                 raise RuntimeError(
                     "Stage command failed; see " + str(directory / (label + ".log"))
                 )
+            atomic_write(
+                directory / "process.json",
+                encoded({"group": process.pid, "token": token, "stopped": True}),
+            )
     except BaseException:
         if process is not None:
             terminate(process, token)
+            atomic_write(
+                directory / "process.json",
+                encoded({"group": process.pid, "token": token, "stopped": True}),
+            )
         raise
     finally:
         for descriptor in (reader, writer):

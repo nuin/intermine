@@ -22,6 +22,9 @@ class GradleProcessTests(unittest.TestCase):
             cache.mkdir()
             (cache / "daemon").mkdir()
             (cache / "daemon/foreign-registry").write_text("do not copy")
+            dependency = Path("caches/modules-2/files-2.1/example/daemon")
+            (cache / dependency).mkdir(parents=True)
+            (cache / dependency / "artifact.jar").write_bytes(b"offline dependency")
             gradle = root / "gradle"
             gradle.write_bytes((SUITE / "tests/fake_gradle.py").read_bytes())
             gradle.chmod(0o700)
@@ -76,6 +79,12 @@ class GradleProcessTests(unittest.TestCase):
                         (private / "gradle-cache/daemon/foreign-registry").exists()
                     )
                     self.assertTrue((cache / "daemon/foreign-registry").exists())
+                    self.assertEqual(
+                        (
+                            private / "gradle-cache" / dependency / "artifact.jar"
+                        ).read_bytes(),
+                        b"offline dependency",
+                    )
                     worker = int(
                         (private / "gradle-cache/daemon/worker.pid").read_text()
                     )

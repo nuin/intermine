@@ -75,10 +75,26 @@ def owned_processes(token):
     return [(pid, born) for pid in pids if (born := identity(pid, token)) is not None]
 
 
+def signal_identity(token, pid, born, action):
+    if sys.platform.startswith("linux"):
+        descriptor = os.pidfd_open(pid)
+        try:
+            if identity(pid, token) == born:
+                signal.pidfd_send_signal(descriptor, action)
+        finally:
+            os.close(descriptor)
+    elif identity(pid, token) == born:
+        os.kill(pid, action)
+
+
+def signal_processes(token, processes, action, exclude_group=None):
+    for pid, born in processes:
+        try:
+            if exclude_group is None or os.getpgid(pid) != exclude_group:
+                signal_identity(token, pid, born, action)
+        except ProcessLookupError:
+            continue
+
+
 def signal_owned(token, action=signal.SIGTERM):
-    for pid, born in owned_processes(token):
-        if identity(pid, token) == born:
-            try:
-                os.kill(pid, action)
-            except ProcessLookupError:
-                continue
+    signal_processes(token, owned_processes(token), action)

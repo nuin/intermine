@@ -1,7 +1,6 @@
 import json
 import os
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -13,6 +12,7 @@ from minebuild.gradle import PACKAGE
 from minebuild.plan import name
 from minebuild.postgres import Postgres, identifier
 from minebuild.process import interruptible
+from minebuild.process_scope import cleanup_signals
 
 
 def validate(policy, mapping):
@@ -41,9 +41,12 @@ def execute(project, policy, arguments, directory):
         "rootProject.name = '" + name(policy["mine_name"]) + "'\ninclude ':dbmodel'\n"
     )
     cache = directory / "gradle-cache"
-    shutil.copytree(
-        policy["runtime"]["cache"], cache, ignore=shutil.ignore_patterns("daemon")
-    )
+    seed = Path(policy["runtime"]["cache"])
+
+    def ignore_registry(directory, entries):
+        return ["daemon"] if Path(directory) == seed else []
+
+    shutil.copytree(seed, cache, ignore=ignore_registry)
     properties = directory / (policy["mine_name"] + ".properties")
     mine_properties_path = os.environ["MINE_BUILD_PROPERTIES"]
     if not Path(mine_properties_path).is_file():
@@ -87,8 +90,7 @@ def run_gradle(policy, arguments, workspace, environment):
             check=True,
         )
     finally:
-        previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        try:
+        with cleanup_signals():
             subprocess.run(
                 [*gradle, "--stop"],
                 cwd=workspace,
@@ -96,8 +98,6 @@ def run_gradle(policy, arguments, workspace, environment):
                 check=True,
                 timeout=10,
             )
-        finally:
-            signal.signal(signal.SIGTERM, previous)
 
 
 def main():

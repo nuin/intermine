@@ -5,7 +5,7 @@ It checkpoints each successful stage, then restores a clean database generation
 before retrying an interrupted stage. Earlier completed stages are preserved.
 The existing `remote-yeastmine` queue and normal Alliance builder are unchanged.
 
-Requires Python 3.9+, POSIX process groups/flock, PostgreSQL client tools compatible
+Requires Python 3.9+, POSIX process groups/flock and `waitid(WNOWAIT)`, PostgreSQL client tools compatible
 with the server, and persistent run storage. The Gradle adapter targets InterMine
 6.0.0-SNAPSHOT on Java 21 and requires already compiled converter artifacts.
 
@@ -24,15 +24,25 @@ python3 config/build-runner/mine-build.py unpin --checkpoint CHECKPOINT /build/r
 `start` requires a new run directory. `pause` finishes and checkpoints the current
 stage before stopping. SIGTERM interrupts the current stage and stops its process
 group and detached descendants carrying that command's unique ownership marker.
-The marker and group are saved before allowing the command to execute. Cleanup
-uses same-user process environments and rechecks process identity before sending
-signals; environment contents are never saved or printed. Linux uses `/proc`;
-macOS/POSIX uses `ps`. Workers must preserve the inherited
-`MINE_BUILD_PROCESS_TOKEN` and remain visible to the runner's user/PID namespace.
+The marker and group are saved before allowing the command to execute. The runner
+keeps its child PID unreaped until cleanup finishes, reserving ownership of the
+original group even when commands clear their environments. Cleanup of detached
+workers uses same-user process environments; environment contents are never saved
+or printed. Linux uses `/proc` and requires working pidfd support to avoid signaling
+a recycled PID. Unsupported Linux kernels fail cleanup instead of falling back
+to numeric PID signaling. macOS/POSIX uses `ps` and rechecks identity before `kill`;
+this fallback cannot eliminate the narrow race between the identity check and
+signal delivery. Use the Linux builder for the stronger signaling guarantee.
+Detached workers must preserve the inherited `MINE_BUILD_PROCESS_TOKEN` and remain
+visible to the runner's user/PID namespace.
 Cleanup allows 15 seconds for SIGTERM, then five seconds for SIGKILL.
+Repeated SIGTERM/SIGINT signals are ignored during this bounded cleanup.
 Inherited locks and database connections still guard recovery after a crash.
 Resume stops recorded, owned detached workers after acquiring the locks; legacy
 records without ownership markers require their old process groups to be gone.
+Verified cleanup is durably marked in `process.json`; later resumes skip those
+records so reused group numbers cannot block recovery. Unresolved records remain
+conservative.
 The runner never kills PostgreSQL sessions directly.
 Autovacuum workers may continue during logical checkpoints; client connections,
 parallel workers and replication workers still block checkpointing and recovery.
@@ -45,7 +55,8 @@ investigate the retained attempt directory and private daemon registry. Do not
 bypass the connection guard or stop unrelated builds.
 
 `status` and `preview` read the journal without modifying it, including journals
-created before attempt diagnostics were added. `status` includes checkpoint
+created before attempt diagnostics were added. `status` reads journal fields in
+one SQLite read transaction. It includes checkpoint
 creation timestamps and age in seconds, current archive byte sizes, per-database
 table row counts and `public.intermineobject` counts when present. Older manifests
 without timestamps report null age/date. Missing or corrupt metadata gets an

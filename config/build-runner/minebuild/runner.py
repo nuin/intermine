@@ -237,15 +237,17 @@ class Runner:
 
     def status(self):
         with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            journal.connection.execute("BEGIN")
+            snapshot = journal.snapshot()
+            records = journal.checkpoints()
             return {
-                "state": journal.snapshot()["state"],
-                "checkpoint": journal.snapshot()["checkpoint"],
+                "state": snapshot["state"],
+                "checkpoint": snapshot["checkpoint"],
                 "attempts": journal.attempts(),
                 "attempt_details": journal.attempt_details(),
-                "checkpoints": journal.checkpoints(),
+                "checkpoints": records,
                 "checkpoint_details": [
-                    checkpoint_details(self.root, record)
-                    for record in journal.checkpoints()
+                    checkpoint_details(self.root, record) for record in records
                 ],
                 "quarantined_databases": journal.quarantines(),
             }
