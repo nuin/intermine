@@ -1,6 +1,12 @@
 # InterMine security review — 8 December 2026
 
-**The Java 21 fork is not cleared for these advisories.** At
+**9 December update:** the official fixes and regression tests have now been
+ported and validated locally on Java 21 and the rebuilt testmine WAR. See the
+[validation record](security-validation-2026-12-09.md) for exact provenance,
+test counts and remaining audit/deployment work. Production patch status is
+still unverified. The findings below describe the **8 December baseline**.
+
+**At this review's baseline, the Java 21 fork was not cleared for these advisories.** At
 `87e18dbb877d0e16463119bd6d374166472b979c`, the XXE fix is absent and the
 authorization fixes are incomplete. `6.0.0-SNAPSHOT` is our development version,
 not evidence that the forthcoming official 6.0 security changes are present.

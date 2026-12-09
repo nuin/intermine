@@ -85,6 +85,27 @@ public class PathQueryBuilderTest extends TestCase {
 
     }
 
+    public void testConstructorRecognizesXMLProlog() {
+        for (String prefix : new String[] {"\n", "<?xml version=\"1.0\"?>",
+                "<!-- query -->"}) {
+            PathQueryBuilder builder = new PathQueryBuilder(null, prefix + goodXML,
+                    schemaUrl, bags);
+            assertEquals(expectedGoodQuery.toString(), builder.getQuery().toString());
+        }
+    }
+
+    public void testConstructorRejectsDoctype() {
+        for (String prefix : new String[] {"", "\n"}) {
+            try {
+                new PathQueryBuilder(null, prefix + "<!DOCTYPE query>" + goodXML,
+                        schemaUrl, bags);
+                fail("A DOCTYPE must be rejected as invalid XML");
+            } catch (BadRequestException e) {
+                assertTrue(e.getMessage(), e.getMessage().contains("DOCTYPE"));
+            }
+        }
+    }
+
     public void testBuildBadQueryNoView() {
 
         try {

@@ -82,7 +82,7 @@ public abstract class AbstractQueryService extends WebService
     protected PathQueryBuilder getQueryBuilder(String input) {
         final ListManager listManager = new ListManager(im, getPermission().getProfile());
         String queryFormat = "XML";
-        if (!input.startsWith("<query")) {
+        if (!input.trim().startsWith("<")) {
             queryFormat = "JSON";
         }
         if (formatIsJsonObj() || formatIsRDF() || formatIsNTriples()) {

@@ -64,7 +64,7 @@ public class PathQueryBuilder
      */
     public PathQueryBuilder(InterMineAPI im, String input, String schemaUrl,
         Producer<Map<String, InterMineBag>> bagSource) {
-        if (input.startsWith("<query")) {
+        if (input.trim().startsWith("<")) {
             buildXMLQuery(input, schemaUrl, bagSource);
         } else {
             buildJSONQuery(im, input, schemaUrl, bagSource);
@@ -97,12 +97,10 @@ public class PathQueryBuilder
             throw new BadRequestException("JSON is well formatted but query contains errors:\n"
                     + formatMessage(pathQuery.verifyQuery()));
         }
-        // check bags used by this query exist and are current
         checkBags(bagSource);
     }
 
     private void checkBags(Producer<Map<String, InterMineBag>> bagSource) {
-        // check bags used by this query exist and are current
         Set<String> missingBags = new HashSet<String>();
         Set<String> toUpgrade = new HashSet<String>();
         for (String bagName : pathQuery.getBagNames()) {
@@ -156,7 +154,6 @@ public class PathQueryBuilder
                         + formatMessage(pathQuery.verifyQuery()));
             }
 
-            // check bags used by this query exist and are current
             checkBags(bagSource);
         } else {
             logger.debug("Received invalid xml: " + xml);

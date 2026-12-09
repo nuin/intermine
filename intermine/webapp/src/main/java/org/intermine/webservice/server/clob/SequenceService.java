@@ -181,7 +181,7 @@ public class SequenceService extends JSONService
     private PathQuery getQuery() {
         String query = new QueryRequestParser(im.getQueryStore(), request).getQueryXml();
         String schemaUrl = AbstractQueryService.getSchemaLocation(request, "XML");
-        if (!query.startsWith("<")) {
+        if (!query.trim().startsWith("<")) {
             schemaUrl = AbstractQueryService.getSchemaLocation(request, "JSON");
         }
         PathQueryBuilder bdr = new PathQueryBuilder(im, query, schemaUrl, getListManager());
