@@ -48,7 +48,14 @@ All 40 Python files in both runners parse with the Python 3.9 grammar and pass
 Ruff 0.17.6 with the `py39` target. Aislop 0.24.1 scores the runner modules and
 touched Python tests at 100, with zero errors, warnings or fixable findings.
 Workflow and Compose YAML parse successfully; YAML is not scored by Aislop.
-The new GitHub Actions job has not yet been run on GitHub.
+The first [GitHub Actions build-runner job](https://github.com/nuin/intermine/actions/runs/48360054312/job/148503818248)
+failed during Python setup, before running the tests: `ubuntu-latest` selected
+Ubuntu 26.04, for which setup-python had no Python 3.9 x64 distribution. The
+[Python versions manifest](https://github.com/actions/python-versions/blob/main/versions-manifest.json)
+provides Python 3.9.25 for Ubuntu 24.04. The build-runner job is now pinned to
+`ubuntu-24.04`, retaining the actual Python 3.9 check. Workflow YAML parsing and
+the one-line runner change were verified locally; a successful hosted rerun is
+still pending.
 
 A small offline smoke test also used real Gradle 8.14.7 with Java 21 on macOS.
 It observed a single-use daemon in a different process group, interrupted a
