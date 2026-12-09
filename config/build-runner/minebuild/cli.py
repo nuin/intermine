@@ -56,9 +56,12 @@ def main():
             ):
                 journal.pin(args.checkpoint, args.command == "pin")
         else:
-            json.dump(
-                runner.preview(getattr(args, "checkpoint", None)), sys.stdout, indent=2
+            result = (
+                runner.status()
+                if args.command == "status"
+                else runner.preview(args.checkpoint)
             )
+            json.dump(result, sys.stdout, indent=2)
             sys.stdout.write("\n")
         return 0
     except (OSError, ValueError, RuntimeError, KeyError, KeyboardInterrupt) as error:

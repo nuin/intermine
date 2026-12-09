@@ -11,6 +11,7 @@ from .journal import Journal
 from .locks import locked
 from .postgres import Postgres
 from .process import Execution, assert_stopped, interruptible, run_command
+from .status import checkpoint_details
 
 
 class Runner:
@@ -38,16 +39,18 @@ class Runner:
                     self.root, self.plan, journal, self.database
                 )
                 self.descriptors = descriptors
+                self.active_attempt = None
                 try:
                     yield
                 except (Exception, KeyboardInterrupt) as error:
                     if journal.connection.execute(
                         "SELECT count(*) FROM run"
                     ).fetchone()[0]:
-                        journal.state(
+                        journal.fail(
                             "interrupted"
                             if isinstance(error, (InterruptedError, KeyboardInterrupt))
-                            else "failed"
+                            else "failed",
+                            self.active_attempt,
                         )
                     raise
                 finally:
@@ -115,6 +118,7 @@ class Runner:
             assert_stopped(self.root)
             for _, mapping in self.journal.generations():
                 self.database.quiescent(mapping)
+            self.journal.reconcile()
             self.checkpoints.discard_orphans()
             self.database.guard = self.checkpoints.storage.check
             snapshot = self.journal.snapshot()
@@ -199,6 +203,7 @@ class Runner:
         attempt = self.root / "attempts" / key
         attempt.mkdir(mode=0o700)
         (attempt / "output").mkdir()
+        self.active_attempt = key
         self.journal.begin(index, key)
         mapping = json.loads((self.root / "current/databases.json").read_text())
         environment = {
@@ -220,12 +225,30 @@ class Runner:
         for number, command in enumerate(commands):
             if number:
                 self.journal.state("validating")
+            self.journal.command(number)
             run_command(command, execution, str(number))
+            self.journal.command(None)
         inventory([attempt / "output"])
         self.compatible()
         self.journal.state("checkpointing")
         checkpoint, checksum = self.checkpoints.capture(index, mapping)
         self.journal.complete(index, checkpoint, checksum)
+        self.active_attempt = None
+
+    def status(self):
+        with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            return {
+                "state": journal.snapshot()["state"],
+                "checkpoint": journal.snapshot()["checkpoint"],
+                "attempts": journal.attempts(),
+                "attempt_details": journal.attempt_details(),
+                "checkpoints": journal.checkpoints(),
+                "checkpoint_details": [
+                    checkpoint_details(self.root, record)
+                    for record in journal.checkpoints()
+                ],
+                "quarantined_databases": journal.quarantines(),
+            }
 
     def monitor(self, mapping):
         last_checked = 0

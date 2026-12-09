@@ -4,6 +4,7 @@ import re
 import shutil
 import time
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 
 from .files import (
@@ -112,6 +113,7 @@ class Checkpoints:
                 "contents": contents,
             }
         manifest["capture_seconds"] = time.monotonic() - started
+        manifest["created_at"] = datetime.now(timezone.utc).isoformat()
         self.verify_outputs(manifest)
         atomic_write(temporary / "manifest.json", encoded(manifest))
         checksum = digest(temporary / "manifest.json")

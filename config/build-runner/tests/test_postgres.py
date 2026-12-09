@@ -221,10 +221,20 @@ class PostgresTests(unittest.TestCase):
             ),
             "unmarked",
         )
-        self.checkpoints.capacity(self.mapping, 0)
+        size = self.database.size
+        measurements = []
+
+        def measured_size(mapping):
+            result = size(mapping)
+            measurements.append((set(mapping.values()), result))
+            return result
+
+        with patch.object(self.database, "size", side_effect=measured_size):
+            self.checkpoints.capacity(self.mapping, 0)
+        self.assertEqual(measurements[0][0], {*self.mapping.values(), created[0]})
         self.assertEqual(
             self.checkpoints.storage.database_bytes,
-            self.database.size({**self.mapping, "quarantined": created[0]}),
+            measurements[0][1],
         )
         checkpoint, checksum = self.capture(-1)
         restored = self.checkpoints.restore(checkpoint, checksum)

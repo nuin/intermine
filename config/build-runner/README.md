@@ -23,20 +23,44 @@ python3 config/build-runner/mine-build.py unpin --checkpoint CHECKPOINT /build/r
 
 `start` requires a new run directory. `pause` finishes and checkpoints the current
 stage before stopping. SIGTERM interrupts the current stage and stops its process
-group. Inherited locks, recorded process groups and database connections guard
-recovery after a crash. Stop the old build's writers
-before resuming. The runner never kills unrelated database sessions.
+group and detached descendants carrying that command's unique ownership marker.
+The marker and group are saved before allowing the command to execute. Cleanup
+uses same-user process environments and rechecks process identity before sending
+signals; environment contents are never saved or printed. Linux uses `/proc`;
+macOS/POSIX uses `ps`. Workers must preserve the inherited
+`MINE_BUILD_PROCESS_TOKEN` and remain visible to the runner's user/PID namespace.
+Cleanup allows 15 seconds for SIGTERM, then five seconds for SIGKILL.
+Inherited locks and database connections still guard recovery after a crash.
+Resume stops recorded, owned detached workers after acquiring the locks; legacy
+records without ownership markers require their old process groups to be gone.
+The runner never kills PostgreSQL sessions directly.
 Autovacuum workers may continue during logical checkpoints; client connections,
 parallel workers and replication workers still block checkpointing and recovery.
 
-The real Gradle pilot exposed a shutdown limitation: after SIGTERM, ten loader
-connections were still open when immediate resume was attempted. Recovery refused
-to proceed. They closed when the dedicated builder container exited. Until this
-shutdown path is hardened, stop that run's builder container before resuming;
-retain PostgreSQL and the persistent run directory. Do not bypass the connection
-guard or stop containers belonging to other builds.
+The December EC2 Gradle pilot left ten loader connections open after SIGTERM.
+Local detached-worker regressions now exercise immediate recovery without a
+container restart. Repeating the real Gradle pilot on AllianceMineDev remains a
+rollout gate. If writers cannot be confirmed stopped, recovery still refuses;
+investigate the retained attempt directory and private daemon registry. Do not
+bypass the connection guard or stop unrelated builds.
 
-`status` and `preview` read the journal without modifying it. `resume` validates
+`status` and `preview` read the journal without modifying it, including journals
+created before attempt diagnostics were added. `status` includes checkpoint
+creation timestamps and age in seconds, current archive byte sizes, per-database
+table row counts and `public.intermineobject` counts when present. Older manifests
+without timestamps report null age/date. Missing or corrupt metadata gets an
+explicit error instead of inferred counts. These summaries read manifests and
+file sizes, not PostgreSQL; they do not replace archive verification on resume.
+
+Attempt details include terminal `failed`/`interrupted` states, finish timestamps
+and zero-based failed command indices: `stage-command` is index 0 and
+`validator-N` is index N. Arguments, environment values and log contents are not
+included. Failures after a command succeeds have no failed command. Crash-leftover
+`running` attempts become `interrupted` with reason `unrecorded-exit` after resume
+confirms writers and connections have stopped; status alone never changes them.
+`preview` reports the selected restore boundary and remaining stages.
+
+`resume` validates
 the plan and input fingerprints, verifies the selected archives and completed
 file outputs, restores fresh databases, validates them, then publishes their
 mapping. The failed databases are removed only after replacement validates.
@@ -122,6 +146,13 @@ generation properties. It resolves the SO model paths against the copied project
 instead of the Gradle daemon's working directory. Build/cache directories must be
 absent from the immutable project snapshot. This first implementation favors
 isolation; measure copy, compilation and checkpoint overhead before rollout.
+The private `GRADLE_USER_HOME` lives in the attempt directory and is retained,
+including on failure or interruption. Seed cache daemon registries are excluded.
+On exit the adapter calls `gradle --gradle-user-home PRIVATE_HOME --stop` with a
+ten-second timeout, even when `--no-daemon` created a single-use daemon. A failed
+stop fails the attempt and preserves the registry for diagnosis; the runner also
+cleans up owned detached processes. Retained cache/project copies count against
+the run storage budget. Do not remove them while a worker might still be alive.
 
 Only declared database postprocessors are supported. Search indexing and mixed
 database/Solr stages are refused before starting; they need a candidate-core
@@ -159,6 +190,11 @@ and exercise locks, corrupt backups, live refresh, storage limits and ownership.
 check. The separate EC2 Gradle pilot is under `tests/gradle-pilot/` and never reads
 SGD or production RDS. Small fixture results do not establish full-mine overhead
 or production readiness.
+The `build-runner` job in `.github/workflows/im-build.yml` runs this same Compose
+suite and the remote YeastMine guard tests. It also checks all Python files under
+both runners with Python 3.9 grammar and Ruff's `py39` target. The PostgreSQL
+container uses Debian's Python 3.11 runtime. The Gradle adapter regression uses a
+detached daemon stand-in, not a full InterMine load.
 
 The pilot generator accepts a gene count, a new fixture label, and an optional
 immutable cache directory name under `/pilot/inputs`. The cache must contain the

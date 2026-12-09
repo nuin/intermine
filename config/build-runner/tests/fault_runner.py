@@ -17,7 +17,19 @@ def crash():
 
 
 mode = sys.argv.pop(1)
-if mode == "after-publication":
+
+
+def after_begin():
+    begin = Journal.begin
+
+    def fault_begin(self, stage, attempt):
+        begin(self, stage, attempt)
+        raise InterruptedError("interrupt after attempt commit")
+
+    Journal.begin = fault_begin
+
+
+def after_publication():
     capture = Checkpoints.capture
 
     def fault_capture(self, stage, mapping):
@@ -27,7 +39,9 @@ if mode == "after-publication":
         return result
 
     Checkpoints.capture = fault_capture
-elif mode == "during-capture":
+
+
+def during_capture():
     dump = Postgres.dump
 
     def fault_dump(self, database, path):
@@ -36,7 +50,9 @@ elif mode == "during-capture":
             crash()
 
     Postgres.dump = fault_dump
-elif mode == "during-restore":
+
+
+def during_restore():
     restore = Postgres.restore
 
     def fault_restore(self, database, path):
@@ -44,7 +60,9 @@ elif mode == "during-restore":
         crash()
 
     Postgres.restore = fault_restore
-elif mode == "after-final-commit":
+
+
+def after_final_commit():
     complete = Journal.complete
 
     def fault_complete(self, stage, checkpoint, checksum):
@@ -53,5 +71,15 @@ elif mode == "after-final-commit":
             crash()
 
     Journal.complete = fault_complete
+
+
+FAULTS = {
+    "after-begin": after_begin,
+    "after-publication": after_publication,
+    "during-capture": during_capture,
+    "during-restore": during_restore,
+    "after-final-commit": after_final_commit,
+}
+FAULTS[mode]()
 
 raise SystemExit(main())

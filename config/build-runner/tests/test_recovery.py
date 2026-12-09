@@ -6,7 +6,9 @@ import sys
 import tempfile
 import time
 import unittest
+import uuid
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from minebuild.journal import Journal
@@ -132,6 +134,8 @@ class RecoveryTests(unittest.TestCase):
 
     def test_committed_partial_write_recovery_skips_completed_conversion(self):
         self.interrupt_load()
+        with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            self.assertEqual(journal.attempts()[-1][2], "interrupted")
         self.call("resume")
         self.assert_data()
         self.assertEqual(
@@ -139,10 +143,26 @@ class RecoveryTests(unittest.TestCase):
             ["convert", "load", "load", "post"],
         )
 
+    def test_detached_database_worker_allows_immediate_resume(self):
+        self.value["stages"][1]["command"].append("detach")
+        try:
+            self.interrupt_load()
+            self.call("resume")
+            self.assert_data()
+        finally:
+            marker = self.root / "detached-worker"
+            if marker.exists():
+                try:
+                    os.kill(int(marker.read_text()), signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+
     def test_publication_without_journal_commit_repeats_uncertain_stage(self):
         self.call("start", fault="after-publication", success=False)
         self.assertEqual(self.snapshot()["completed"], -1)
         self.call("resume")
+        with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            self.assertEqual(journal.attempts()[0][2], "interrupted")
         self.assert_data()
         self.assertEqual(
             (self.root / "fixture-events").read_text().splitlines().count("convert"), 2
@@ -191,6 +211,9 @@ class RecoveryTests(unittest.TestCase):
         result = self.call("start", success=False)
         self.assertIn("output", result.stderr)
         self.assertEqual(self.snapshot()["completed"], 0)
+        status = json.loads(self.call("status").stdout)
+        self.assertEqual(status["attempt_details"][-1]["state"], "failed")
+        self.assertIsNone(status["attempt_details"][-1]["failed_command"])
 
     def test_abandoned_capture_is_reclaimed_before_restore_capacity_check(self):
         self.interrupt_load()
@@ -214,6 +237,34 @@ class RecoveryTests(unittest.TestCase):
         ]
         self.call("start", success=False)
         self.assertEqual(self.snapshot()["completed"], -1)
+        with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            self.assertEqual(journal.attempts()[-1][2], "failed")
+        status = json.loads(self.call("status").stdout)
+        self.assertEqual(
+            status["attempt_details"][-1]["failed_command"],
+            {"index": 1, "label": "validator-1"},
+        )
+
+    def test_interruption_immediately_after_begin_records_terminal_attempt(self):
+        self.call("start", fault="after-begin", success=False)
+        with Journal(self.root / "journal.sqlite", readonly=True) as journal:
+            self.assertEqual(journal.attempts()[-1][2], "interrupted")
+
+    def test_credentials_and_failure_logs_are_excluded_from_public_diagnostics(self):
+        secret = uuid.uuid4().hex
+        self.value["stages"][0]["command"] = [
+            sys.executable,
+            "-c",
+            "import os,sys; print(os.environ['PGPASSWORD']); sys.exit(2)",
+        ]
+        with patch.dict(os.environ, {"PGPASSWORD": secret}):
+            self.call("start", success=False)
+        status = self.call("status").stdout
+        self.assertNotIn(secret, status)
+        for filename in ("plan.json", "journal.sqlite"):
+            self.assertNotIn(secret.encode(), (self.root / filename).read_bytes())
+        log = next((self.root / "attempts").glob("*/0.log"))
+        self.assertIn(secret, log.read_text())
 
     def test_live_extraction_retry_requires_explicit_refresh(self):
         self.value["stages"][0]["live"] = True

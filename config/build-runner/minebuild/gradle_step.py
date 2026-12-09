@@ -1,6 +1,7 @@
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -11,6 +12,7 @@ from minebuild.files import atomic_write, encoded
 from minebuild.gradle import PACKAGE
 from minebuild.plan import name
 from minebuild.postgres import Postgres, identifier
+from minebuild.process import interruptible
 
 
 def validate(policy, mapping):
@@ -39,7 +41,9 @@ def execute(project, policy, arguments, directory):
         "rootProject.name = '" + name(policy["mine_name"]) + "'\ninclude ':dbmodel'\n"
     )
     cache = directory / "gradle-cache"
-    shutil.copytree(policy["runtime"]["cache"], cache)
+    shutil.copytree(
+        policy["runtime"]["cache"], cache, ignore=shutil.ignore_patterns("daemon")
+    )
     properties = directory / (policy["mine_name"] + ".properties")
     mine_properties_path = os.environ["MINE_BUILD_PROPERTIES"]
     if not Path(mine_properties_path).is_file():
@@ -53,25 +57,47 @@ def execute(project, policy, arguments, directory):
         "MINE_BUILD_NAME": policy["mine_name"],
         "MINE_BUILD_REPOSITORY": policy["runtime"]["repository"],
     }
-    subprocess.run(
-        [
-            policy["runtime"]["gradle"],
-            "--offline",
-            "--no-daemon",
-            "--no-build-cache",
-            "--max-workers=2",
-            "--console=plain",
-            "--stacktrace",
-            "-DimVersion=" + policy["version"],
-            "-DbioVersion=" + policy["version"],
-            "-p",
-            str(workspace),
-            *arguments,
-        ],
-        cwd=workspace,
-        env=environment,
-        check=True,
-    )
+    run_gradle(policy, arguments, workspace, environment)
+
+
+def run_gradle(policy, arguments, workspace, environment):
+    gradle = [
+        policy["runtime"]["gradle"],
+        "--gradle-user-home",
+        environment["GRADLE_USER_HOME"],
+    ]
+    try:
+        subprocess.run(
+            [
+                *gradle,
+                "--offline",
+                "--no-daemon",
+                "--no-build-cache",
+                "--max-workers=2",
+                "--console=plain",
+                "--stacktrace",
+                "-DimVersion=" + policy["version"],
+                "-DbioVersion=" + policy["version"],
+                "-p",
+                str(workspace),
+                *arguments,
+            ],
+            cwd=workspace,
+            env=environment,
+            check=True,
+        )
+    finally:
+        previous = signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        try:
+            subprocess.run(
+                [*gradle, "--stop"],
+                cwd=workspace,
+                env=environment,
+                check=True,
+                timeout=10,
+            )
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
 
 def main():
@@ -81,8 +107,9 @@ def main():
     if arguments == ["validate"]:
         validate(policy, mapping)
     else:
-        with tempfile.TemporaryDirectory(prefix="gradle-", dir=Path.cwd()) as temporary:
-            execute(project, policy, arguments, Path(temporary))
+        temporary = Path(tempfile.mkdtemp(prefix="gradle-", dir=Path.cwd()))
+        with interruptible():
+            execute(project, policy, arguments, temporary)
 
 
 if __name__ == "__main__":

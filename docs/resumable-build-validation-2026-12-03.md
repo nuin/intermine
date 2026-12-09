@@ -122,11 +122,9 @@ a control. It also validates the generated gene identifiers and coordinates.
 
 ## Remaining scope
 
-Gradle interruption cleanup needs a dedicated regression and fix before immediate
-automatic resume can be considered validated. Search indexing, deployment, WAL
-checkpoints, cross-host recovery and recovery
-after code/input changes remain separate work. Status reporting still lacks
-checkpoint age, size, object counts and the failed command; historical attempt
-rows may say `running` after a global failure. Production adoption still requires
-resolved Gradle shutdown behavior and representative full-mine checkpoint
-measurements.
+The [9 December follow-up](resumable-build-validation-2026-12-09.md) records local
+detached-worker cleanup, terminal attempt states, richer status and CI coverage.
+Immediate resume with the real EC2 Gradle load must still be rerun before rollout.
+Search indexing, deployment, WAL checkpoints, cross-host recovery and recovery
+after code/input changes remain separate work. Production adoption also requires
+representative full-mine checkpoint measurements.

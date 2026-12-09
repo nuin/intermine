@@ -14,6 +14,7 @@ services:
     cpus: 1
     volumes:
       - ../:/suite:ro
+      - ../../gradle:/gradle:ro
       - recovery-data:/var/lib/postgresql/data
     working_dir: /suite
     healthcheck:
